@@ -429,11 +429,69 @@ class ApiService {
   Future<Map<String, dynamic>> testChatbotAI({
     required String message,
     String source = 'messenger',
+    int? profileId,
   }) async {
     final res = await dio.post('/chatbot/ai-test', data: {
       'message': message,
       'source': source,
+      if (profileId != null) 'profile_id': profileId,
     });
     return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<List<Map<String, dynamic>>> getChatbotAIProfiles() async {
+    final res = await dio.get('/chatbot/ai-profiles');
+    return List<Map<String, dynamic>>.from(
+      (res.data as List).map((e) => Map<String, dynamic>.from(e)),
+    );
+  }
+
+  Future<Map<String, dynamic>> createChatbotAIProfile({
+    required String name,
+    required String provider,
+    String? apiBaseUrl,
+    required String model,
+    String? apiKey,
+    int priority = 1,
+    bool isActive = true,
+  }) async {
+    final res = await dio.post('/chatbot/ai-profiles', data: {
+      'name': name,
+      'provider': provider,
+      'api_base_url': apiBaseUrl,
+      'model': model,
+      if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
+      'priority': priority,
+      'is_active': isActive,
+    });
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<Map<String, dynamic>> updateChatbotAIProfile(
+    int profileId, {
+    String? name,
+    String? provider,
+    String? apiBaseUrl,
+    String? model,
+    String? apiKey,
+    bool clearApiKey = false,
+    int? priority,
+    bool? isActive,
+  }) async {
+    final res = await dio.patch('/chatbot/ai-profiles/$profileId', data: {
+      if (name != null) 'name': name,
+      if (provider != null) 'provider': provider,
+      if (apiBaseUrl != null) 'api_base_url': apiBaseUrl,
+      if (model != null) 'model': model,
+      if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
+      'clear_api_key': clearApiKey,
+      if (priority != null) 'priority': priority,
+      if (isActive != null) 'is_active': isActive,
+    });
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<void> deleteChatbotAIProfile(int profileId) async {
+    await dio.delete('/chatbot/ai-profiles/$profileId');
   }
 }

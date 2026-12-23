@@ -377,6 +377,68 @@ class TestFBAutoPosterBackend(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertIn("freeship", res["reply"])
 
+    def test_multi_ai_profiles_crud_and_priority_fallback(self):
+        user, _ = self._create_user_and_token("multiai@example.com")
+        chatbot_router.update_ai_settings(
+            payload=schemas.ChatbotAISettingsUpdate(
+                is_enabled=True,
+                provider="gemini",
+                model="gemini-2.5-flash",
+                reply_mode="fallback",
+            ),
+            db=self.db,
+            current_user=user,
+        )
+
+        p1 = chatbot_router.create_ai_profile(
+            payload=schemas.ChatbotAIProfileCreate(
+                name="Gemini chính",
+                provider="gemini",
+                model="gemini-2.5-flash",
+                api_key="AIzaFirstKey1111",
+                priority=1,
+            ),
+            db=self.db,
+            current_user=user,
+        )
+        p2 = chatbot_router.create_ai_profile(
+            payload=schemas.ChatbotAIProfileCreate(
+                name="Groq dự phòng",
+                provider="groq",
+                api_base_url="https://api.groq.com/openai/v1",
+                model="llama-3.3-70b-versatile",
+                api_key="gsk_SecondKey2222",
+                priority=2,
+            ),
+            db=self.db,
+            current_user=user,
+        )
+        self.assertEqual(p1.api_key_masked, "AIza...1111")
+        self.assertEqual(p2.api_key_masked, "gsk_...2222")
+
+        listed = chatbot_router.list_ai_profiles(db=self.db, current_user=user)
+        self.assertEqual([p.name for p in listed], ["Gemini chính", "Groq dự phòng"])
+
+        # Simulate p1 failing with quota error -> must automatically fall back to p2
+        called = []
+
+        def fake_gen(provider, **kwargs):
+            called.append(provider)
+            if provider == "gemini":
+                from app.ai_service import AIServiceError
+                raise AIServiceError("Quota exceeded")
+            return {"reply": "Trả lời từ Groq dự phòng!", "quick_replies": ["Xem giá"]}
+
+        with patch("app.ai_service.generate_chatbot_reply", side_effect=fake_gen):
+            res = chatbot_router.test_ai_reply(
+                payload=schemas.ChatbotAITestRequest(message="Hi", source="messenger"),
+                db=self.db,
+                current_user=user,
+            )
+        self.assertEqual(called, ["gemini", "groq"])
+        self.assertEqual(res["profile_name"], "Groq dự phòng")
+        self.assertEqual(res["provider"], "groq")
+
 
 if __name__ == "__main__":
     unittest.main()

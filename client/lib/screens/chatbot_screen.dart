@@ -20,6 +20,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   List<Map<String, dynamic>> _pages = [];
   List<Map<String, dynamic>> _rules = [];
   List<Map<String, dynamic>> _logs = [];
+  List<Map<String, dynamic>> _aiProfiles = [];
   Map<String, dynamic>? _webhookInfo;
   Map<String, dynamic>? _simResult;
   Map<String, dynamic>? _aiTestResult;
@@ -66,6 +67,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
         ApiService().getChatbotLogs(),
         ApiService().getChatbotWebhookInfo(),
         ApiService().getChatbotAISettings(),
+        ApiService().getChatbotAIProfiles(),
       ]);
       if (!mounted) return;
       final ai = results[4] as Map<String, dynamic>;
@@ -74,6 +76,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
         _rules = results[1] as List<Map<String, dynamic>>;
         _logs = results[2] as List<Map<String, dynamic>>;
         _webhookInfo = results[3] as Map<String, dynamic>;
+        _aiProfiles = results[5] as List<Map<String, dynamic>>;
         _aiEnabled = ai['is_enabled'] == true;
         _aiProvider = ai['provider']?.toString() ?? 'gemini';
         _aiReplyMode = ai['reply_mode']?.toString() ?? 'fallback';
@@ -376,12 +379,16 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     }
   }
 
-  Future<void> _testAI() async {
+  Future<void> _testAI({int? profileId}) async {
     final msg = _aiTestMsgController.text.trim();
     if (msg.isEmpty) return;
     setState(() => _isTestingAI = true);
     try {
-      final res = await ApiService().testChatbotAI(message: msg, source: _simSource);
+      final res = await ApiService().testChatbotAI(
+        message: msg,
+        source: _simSource,
+        profileId: profileId,
+      );
       if (!mounted) return;
       setState(() => _aiTestResult = res);
     } catch (e) {
@@ -393,6 +400,173 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     } finally {
       if (mounted) setState(() => _isTestingAI = false);
     }
+  }
+
+  Future<void> _openAIProfileDialog({Map<String, dynamic>? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
+    final modelCtrl = TextEditingController(text: existing?['model']?.toString() ?? 'gemini-2.5-flash');
+    final baseUrlCtrl = TextEditingController(text: existing?['api_base_url']?.toString() ?? '');
+    final keyCtrl = TextEditingController();
+    final priorityCtrl = TextEditingController(
+      text: (existing?['priority'] ?? (_aiProfiles.length + 1)).toString(),
+    );
+    String provider = existing?['provider']?.toString() ?? 'gemini';
+    bool isSaving = false;
+    bool obscure = true;
+
+    const presets = {
+      'gemini': ('gemini-2.5-flash', ''),
+      'openai': ('gpt-4o-mini', ''),
+      'groq': ('llama-3.3-70b-versatile', 'https://api.groq.com/openai/v1'),
+      'deepseek': ('deepseek-chat', 'https://api.deepseek.com/v1'),
+      'openrouter': ('openai/gpt-4o-mini', 'https://openrouter.ai/api/v1'),
+      'ollama': ('llama3.2', 'http://localhost:11434/v1'),
+    };
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Thêm AI Key / Model' : 'Sửa AI Key / Model'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tên gợi nhớ',
+                      hintText: 'Ví dụ: Gemini Chính, Groq Dự phòng',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: provider,
+                    decoration: const InputDecoration(labelText: 'Nhà cung cấp AI'),
+                    items: const [
+                      DropdownMenuItem(value: 'gemini', child: Text('Google Gemini')),
+                      DropdownMenuItem(value: 'openai', child: Text('OpenAI (GPT)')),
+                      DropdownMenuItem(value: 'groq', child: Text('Groq (Llama / Mixtral)')),
+                      DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek')),
+                      DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter (Đa model)')),
+                      DropdownMenuItem(value: 'ollama', child: Text('Ollama (Local)')),
+                      DropdownMenuItem(value: 'custom', child: Text('Khác (OpenAI-compatible)')),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setDialogState(() {
+                        provider = v;
+                        final p = presets[v];
+                        if (p != null) {
+                          modelCtrl.text = p.$1;
+                          baseUrlCtrl.text = p.$2;
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: modelCtrl,
+                    decoration: const InputDecoration(labelText: 'Model'),
+                  ),
+                  if (provider != 'gemini' && provider != 'openai') ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: baseUrlCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'API Base URL',
+                        hintText: 'https://api.groq.com/openai/v1',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: keyCtrl,
+                    obscureText: obscure,
+                    decoration: InputDecoration(
+                      labelText: existing != null
+                          ? 'API Key mới (hiện tại: ${existing['api_key_masked'] ?? "trống"})'
+                          : 'API Key',
+                      hintText: existing != null ? 'Để trống nếu giữ nguyên key cũ' : 'AIza... hoặc sk-...',
+                      prefixIcon: const Icon(Icons.key_outlined),
+                      suffixIcon: IconButton(
+                        icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        onPressed: () => setDialogState(() => obscure = !obscure),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: priorityCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Độ ưu tiên (số nhỏ chạy trước)',
+                      helperText: 'Ví dụ: 1 chạy trước, nếu lỗi sẽ tự chuyển sang 2, 3...',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      if (nameCtrl.text.trim().isEmpty) return;
+                      if (existing == null && provider != 'ollama' && keyCtrl.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Vui lòng nhập API Key.')),
+                        );
+                        return;
+                      }
+                      final priority = int.tryParse(priorityCtrl.text.trim()) ?? 1;
+                      setDialogState(() => isSaving = true);
+                      try {
+                        if (existing == null) {
+                          await ApiService().createChatbotAIProfile(
+                            name: nameCtrl.text.trim(),
+                            provider: provider,
+                            apiBaseUrl: baseUrlCtrl.text.trim().isEmpty ? null : baseUrlCtrl.text.trim(),
+                            model: modelCtrl.text.trim(),
+                            apiKey: keyCtrl.text.trim(),
+                            priority: priority,
+                          );
+                        } else {
+                          await ApiService().updateChatbotAIProfile(
+                            existing['id'] as int,
+                            name: nameCtrl.text.trim(),
+                            provider: provider,
+                            apiBaseUrl: baseUrlCtrl.text.trim(),
+                            model: modelCtrl.text.trim(),
+                            apiKey: keyCtrl.text.trim().isEmpty ? null : keyCtrl.text.trim(),
+                            priority: priority,
+                          );
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadAll();
+                      } catch (e) {
+                        setDialogState(() => isSaving = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(ApiService.formatError(e))),
+                          );
+                        }
+                      }
+                    },
+              child: Text(existing == null ? 'Thêm Model' : 'Lưu'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -660,7 +834,9 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                         ),
                       ),
                       OutlinedButton.icon(
-                        onPressed: (_isTestingAI || !_aiHasKey) ? null : _testAI,
+                        onPressed: (_isTestingAI || (!_aiHasKey && _aiProfiles.every((p) => p['is_active'] != true)))
+                            ? null
+                            : () => _testAI(),
                         icon: _isTestingAI
                             ? const SizedBox(
                                 width: 14,
@@ -672,6 +848,101 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  const Divider(height: 1),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Danh sách nhiều AI Key & Model (${_aiProfiles.length}) — tự chuyển dự phòng khi lỗi',
+                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _openAIProfileDialog(),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Thêm AI Key'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_aiProfiles.isEmpty)
+                    Text(
+                      'Chưa có model phụ nào. Bấm "Thêm AI Key" để thêm nhiều provider (Gemini, OpenAI, Groq, DeepSeek, OpenRouter, Ollama...) — bot sẽ tự thử theo thứ tự ưu tiên.',
+                      style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600),
+                    )
+                  else
+                    ..._aiProfiles.map((prof) {
+                      final active = prof['is_active'] == true;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: active ? Colors.grey.shade50 : Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 14,
+                              backgroundColor: theme.colorScheme.primaryContainer,
+                              child: Text(
+                                '${prof['priority'] ?? 1}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${prof['name']} (${prof['provider']})',
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                                  ),
+                                  Text(
+                                    'Model: ${prof['model']}  •  Key: ${prof['api_key_masked'] ?? "không cần"}',
+                                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Test riêng model này',
+                              icon: const Icon(Icons.bolt, size: 18),
+                              onPressed: _isTestingAI ? null : () => _testAI(profileId: prof['id'] as int),
+                            ),
+                            Switch(
+                              value: active,
+                              onChanged: (v) async {
+                                await ApiService().updateChatbotAIProfile(prof['id'] as int, isActive: v);
+                                _loadAll();
+                              },
+                            ),
+                            IconButton(
+                              tooltip: 'Sửa',
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              onPressed: () => _openAIProfileDialog(existing: prof),
+                            ),
+                            IconButton(
+                              tooltip: 'Xóa',
+                              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                              onPressed: () async {
+                                await ApiService().deleteChatbotAIProfile(prof['id'] as int);
+                                _loadAll();
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
                   if (_aiTestResult != null) ...[
                     const SizedBox(height: 10),
                     Container(
@@ -685,6 +956,18 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (_aiTestResult!['model'] != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                'Model đã dùng: ${_aiTestResult!['profile_name'] != null ? '${_aiTestResult!['profile_name']} — ' : ''}${_aiTestResult!['provider']}/${_aiTestResult!['model']}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.purple.shade800,
+                                ),
+                              ),
+                            ),
                           Text(
                             'AI trả lời: ${_aiTestResult!['reply']}',
                             style: const TextStyle(fontSize: 13),

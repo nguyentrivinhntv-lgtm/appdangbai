@@ -9,6 +9,7 @@
   ],
   "rewrites": [
     { "source": "/auth.html", "destination": "/auth.html" },
+    { "source": "/data-deletion.html", "destination": "/data-deletion.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

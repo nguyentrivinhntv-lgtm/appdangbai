@@ -267,3 +267,41 @@ class ChatbotAITestRequest(BaseModel):
     message: str = Field(min_length=1)
     source: Literal["comment", "messenger"] = "messenger"
     commenter_name: str = "bạn"
+    profile_id: Optional[int] = None
+
+
+class ChatbotAIProfileCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    provider: str = "gemini"
+    api_base_url: Optional[str] = None
+    model: str = "gemini-2.5-flash"
+    api_key: Optional[str] = None
+    priority: int = 1
+    is_active: bool = True
+
+
+class ChatbotAIProfileUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    provider: Optional[str] = None
+    api_base_url: Optional[str] = None
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+    clear_api_key: bool = False
+    priority: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
+class ChatbotAIProfileOut(BaseModel):
+    id: int
+    name: str
+    provider: str
+    api_base_url: Optional[str] = None
+    model: str
+    has_api_key: bool = False
+    api_key_masked: Optional[str] = None
+    priority: int = 1
+    is_active: bool = True
+    created_at: Optional[datetime.datetime] = None
+
+    class Config:
+        from_attributes = True

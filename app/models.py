@@ -180,3 +180,19 @@ class ChatbotAISettings(Base):
     reply_mode = Column(String(32), default="fallback")  # fallback | always
     default_quick_replies = Column(Text, nullable=True)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+class ChatbotAIProfile(Base):
+    """One saved AI provider key & model profile; chatbot tries active profiles in priority order."""
+    __tablename__ = "chatbot_ai_profiles"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String(128), nullable=False)
+    provider = Column(String(32), default="gemini")  # gemini | openai | groq | deepseek | openrouter | ollama | custom
+    api_base_url = Column(String(500), nullable=True)
+    model = Column(String(128), default="gemini-2.5-flash")
+    encrypted_api_key = Column(Text, nullable=True)
+    priority = Column(Integer, default=1)  # lower number = higher priority
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)

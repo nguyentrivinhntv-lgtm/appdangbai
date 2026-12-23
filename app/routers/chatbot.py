@@ -30,6 +30,28 @@ def _get_ai_settings(db: Session, user_id: int) -> Optional[models.ChatbotAISett
     return db.query(models.ChatbotAISettings).filter_by(user_id=user_id).first()
 
 
+def _serialize_ai_profile(p: models.ChatbotAIProfile) -> schemas.ChatbotAIProfileOut:
+    masked = None
+    has_key = bool(p.encrypted_api_key)
+    if has_key:
+        try:
+            masked = _mask_key(security.decrypt_token(p.encrypted_api_key))
+        except Exception:
+            masked = "***"
+    return schemas.ChatbotAIProfileOut(
+        id=p.id,
+        name=p.name,
+        provider=p.provider or "gemini",
+        api_base_url=p.api_base_url,
+        model=p.model or "gemini-2.5-flash",
+        has_api_key=has_key,
+        api_key_masked=masked,
+        priority=p.priority if p.priority is not None else 1,
+        is_active=bool(p.is_active),
+        created_at=p.created_at,
+    )
+
+
 def _try_ai_reply(
     db: Session,
     user_id: int,
@@ -38,21 +60,61 @@ def _try_ai_reply(
     commenter_name: Optional[str],
 ) -> Optional[dict]:
     settings = _get_ai_settings(db, user_id)
-    if not settings or not settings.is_enabled or not settings.encrypted_api_key:
+    if not settings or not settings.is_enabled:
+        return None
+
+    system_prompt = settings.system_prompt
+    fallback_qr = _parse_quick_replies(settings.default_quick_replies)
+
+    # 1. Try active multi-model AI profiles in priority order (automatic fallback on error)
+    profiles = (
+        db.query(models.ChatbotAIProfile)
+        .filter_by(user_id=user_id, is_active=True)
+        .order_by(models.ChatbotAIProfile.priority.asc(), models.ChatbotAIProfile.id.asc())
+        .all()
+    )
+    for prof in profiles:
+        if prof.provider.lower() != "ollama" and not prof.encrypted_api_key:
+            continue
+        try:
+            api_key = security.decrypt_token(prof.encrypted_api_key) if prof.encrypted_api_key else ""
+            res = ai_service.generate_chatbot_reply(
+                provider=prof.provider,
+                api_key=api_key,
+                model=prof.model,
+                system_prompt=system_prompt,
+                user_message=user_message,
+                source=source,
+                commenter_name=commenter_name,
+                api_base_url=prof.api_base_url,
+                fallback_quick_replies=fallback_qr,
+            )
+            res["profile_name"] = prof.name
+            res["provider"] = prof.provider
+            res["model"] = prof.model
+            return res
+        except Exception as e:
+            logger.warning("AI profile '%s' (%s/%s) failed for user %s: %s", prof.name, prof.provider, prof.model, user_id, e)
+
+    # 2. Legacy single-key fallback if no profiles succeeded
+    if not settings.encrypted_api_key:
         return None
     try:
         api_key = security.decrypt_token(settings.encrypted_api_key)
-        return ai_service.generate_chatbot_reply(
+        res = ai_service.generate_chatbot_reply(
             provider=settings.provider,
             api_key=api_key,
             model=settings.model,
-            system_prompt=settings.system_prompt,
+            system_prompt=system_prompt,
             user_message=user_message,
             source=source,
             commenter_name=commenter_name,
             api_base_url=settings.api_base_url,
-            fallback_quick_replies=_parse_quick_replies(settings.default_quick_replies),
+            fallback_quick_replies=fallback_qr,
         )
+        res["provider"] = settings.provider
+        res["model"] = settings.model
+        return res
     except Exception as e:
         logger.warning("AI reply failed for user %s: %s", user_id, e)
         return None
@@ -478,25 +540,185 @@ def test_ai_reply(
     current_user: models.User = Depends(security.get_current_user),
 ):
     settings = _get_ai_settings(db, current_user.id)
-    if not settings or not settings.encrypted_api_key:
-        raise HTTPException(400, "Bạn chưa nhập và lưu API Key AI.")
+    system_prompt = settings.system_prompt if settings else None
+    fallback_qr = _parse_quick_replies(settings.default_quick_replies if settings else None)
 
-    try:
-        api_key = security.decrypt_token(settings.encrypted_api_key)
-        res = ai_service.generate_chatbot_reply(
-            provider=settings.provider,
-            api_key=api_key,
-            model=settings.model,
-            system_prompt=settings.system_prompt,
-            user_message=payload.message,
-            source=payload.source,
-            commenter_name=payload.commenter_name,
-            api_base_url=settings.api_base_url,
-            fallback_quick_replies=_parse_quick_replies(settings.default_quick_replies),
+    if payload.profile_id is not None:
+        prof = (
+            db.query(models.ChatbotAIProfile)
+            .filter_by(id=payload.profile_id, user_id=current_user.id)
+            .first()
         )
-        return {"ok": True, **res}
-    except ai_service.AIServiceError as e:
-        raise HTTPException(400, str(e))
+        if not prof:
+            raise HTTPException(404, "Không tìm thấy cấu hình AI model.")
+        if prof.provider.lower() != "ollama" and not prof.encrypted_api_key:
+            raise HTTPException(400, "Model này chưa có API Key.")
+        try:
+            api_key = security.decrypt_token(prof.encrypted_api_key) if prof.encrypted_api_key else ""
+            res = ai_service.generate_chatbot_reply(
+                provider=prof.provider,
+                api_key=api_key,
+                model=prof.model,
+                system_prompt=system_prompt,
+                user_message=payload.message,
+                source=payload.source,
+                commenter_name=payload.commenter_name,
+                api_base_url=prof.api_base_url,
+                fallback_quick_replies=fallback_qr,
+            )
+            return {"ok": True, "profile_name": prof.name, "provider": prof.provider, "model": prof.model, **res}
+        except ai_service.AIServiceError as e:
+            raise HTTPException(400, str(e))
+
+    # Auto-try active profiles in priority order, then legacy single key
+    profiles = (
+        db.query(models.ChatbotAIProfile)
+        .filter_by(user_id=current_user.id, is_active=True)
+        .order_by(models.ChatbotAIProfile.priority.asc(), models.ChatbotAIProfile.id.asc())
+        .all()
+    )
+    errors = []
+    for prof in profiles:
+        if prof.provider.lower() != "ollama" and not prof.encrypted_api_key:
+            continue
+        try:
+            api_key = security.decrypt_token(prof.encrypted_api_key) if prof.encrypted_api_key else ""
+            res = ai_service.generate_chatbot_reply(
+                provider=prof.provider,
+                api_key=api_key,
+                model=prof.model,
+                system_prompt=system_prompt,
+                user_message=payload.message,
+                source=payload.source,
+                commenter_name=payload.commenter_name,
+                api_base_url=prof.api_base_url,
+                fallback_quick_replies=fallback_qr,
+            )
+            return {"ok": True, "profile_name": prof.name, "provider": prof.provider, "model": prof.model, **res}
+        except ai_service.AIServiceError as e:
+            errors.append(f"{prof.name}: {e}")
+
+    if settings and settings.encrypted_api_key:
+        try:
+            api_key = security.decrypt_token(settings.encrypted_api_key)
+            res = ai_service.generate_chatbot_reply(
+                provider=settings.provider,
+                api_key=api_key,
+                model=settings.model,
+                system_prompt=system_prompt,
+                user_message=payload.message,
+                source=payload.source,
+                commenter_name=payload.commenter_name,
+                api_base_url=settings.api_base_url,
+                fallback_quick_replies=fallback_qr,
+            )
+            return {"ok": True, "provider": settings.provider, "model": settings.model, **res}
+        except ai_service.AIServiceError as e:
+            errors.append(str(e))
+
+    if errors:
+        raise HTTPException(400, "; ".join(errors))
+    raise HTTPException(400, "Bạn chưa thêm AI Key / Model nào đang bật.")
+
+
+@router.get("/ai-profiles", response_model=list[schemas.ChatbotAIProfileOut])
+def list_ai_profiles(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    rows = (
+        db.query(models.ChatbotAIProfile)
+        .filter_by(user_id=current_user.id)
+        .order_by(models.ChatbotAIProfile.priority.asc(), models.ChatbotAIProfile.id.asc())
+        .all()
+    )
+    return [_serialize_ai_profile(r) for r in rows]
+
+
+@router.post("/ai-profiles", response_model=schemas.ChatbotAIProfileOut)
+def create_ai_profile(
+    payload: schemas.ChatbotAIProfileCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    provider = payload.provider.strip().lower()
+    if provider != "ollama" and not (payload.api_key and payload.api_key.strip()):
+        raise HTTPException(400, "Vui lòng nhập API Key cho nhà cung cấp này.")
+
+    encrypted = (
+        security.encrypt_token(payload.api_key.strip())
+        if (payload.api_key and payload.api_key.strip())
+        else None
+    )
+    prof = models.ChatbotAIProfile(
+        user_id=current_user.id,
+        name=payload.name.strip(),
+        provider=provider,
+        api_base_url=payload.api_base_url.strip() if payload.api_base_url else None,
+        model=payload.model.strip() or ("gemini-2.5-flash" if provider == "gemini" else "gpt-4o-mini"),
+        encrypted_api_key=encrypted,
+        priority=payload.priority,
+        is_active=payload.is_active,
+    )
+    db.add(prof)
+    db.commit()
+    db.refresh(prof)
+    return _serialize_ai_profile(prof)
+
+
+@router.patch("/ai-profiles/{profile_id}", response_model=schemas.ChatbotAIProfileOut)
+def update_ai_profile(
+    profile_id: int,
+    payload: schemas.ChatbotAIProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    prof = (
+        db.query(models.ChatbotAIProfile)
+        .filter_by(id=profile_id, user_id=current_user.id)
+        .first()
+    )
+    if not prof:
+        raise HTTPException(404, "Không tìm thấy cấu hình AI model.")
+
+    if payload.name is not None:
+        prof.name = payload.name.strip()
+    if payload.provider is not None:
+        prof.provider = payload.provider.strip().lower()
+    if payload.api_base_url is not None:
+        prof.api_base_url = payload.api_base_url.strip() or None
+    if payload.model is not None:
+        prof.model = payload.model.strip()
+    if payload.priority is not None:
+        prof.priority = payload.priority
+    if payload.is_active is not None:
+        prof.is_active = payload.is_active
+    if payload.clear_api_key:
+        prof.encrypted_api_key = None
+    elif payload.api_key and payload.api_key.strip():
+        prof.encrypted_api_key = security.encrypt_token(payload.api_key.strip())
+
+    db.commit()
+    db.refresh(prof)
+    return _serialize_ai_profile(prof)
+
+
+@router.delete("/ai-profiles/{profile_id}")
+def delete_ai_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    prof = (
+        db.query(models.ChatbotAIProfile)
+        .filter_by(id=profile_id, user_id=current_user.id)
+        .first()
+    )
+    if not prof:
+        raise HTTPException(404, "Không tìm thấy cấu hình AI model.")
+    db.delete(prof)
+    db.commit()
+    return {"deleted": True, "id": profile_id}
 
 
 @router.get("/webhook-info")
