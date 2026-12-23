@@ -1,0 +1,21 @@
+# Secrets & local environment
+.env
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+
+# Uploaded local media
+media/*
+!media/.gitkeep
+
+# Flutter build artifacts
+client/build/
+client/.dart_tool/
+client/.flutter-plugins*

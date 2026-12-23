@@ -1,0 +1,182 @@
+import enum
+import json
+import datetime
+from sqlalchemy import (
+    Column, Integer, String, Text, DateTime, ForeignKey, Enum, Boolean
+)
+from sqlalchemy.orm import relationship
+from app.database import Base
+
+
+class PostStatus(str, enum.Enum):
+    draft = "draft"
+    scheduled = "scheduled"
+    publishing = "publishing"
+    published = "published"
+    partial = "partial"
+    failed = "failed"
+
+
+class MediaType(str, enum.Enum):
+    text = "text"
+    image = "image"
+    video = "video"
+    link = "link"
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String(255), unique=True, index=True, nullable=False)
+    hashed_password = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    social_accounts = relationship("SocialAccount", back_populates="owner", cascade="all, delete-orphan")
+    posts = relationship("Post", back_populates="owner", cascade="all, delete-orphan")
+
+
+class SocialAccount(Base):
+    """One connected Facebook Page belonging to a user."""
+    __tablename__ = "social_accounts"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    fb_page_id = Column(String(64), nullable=False)
+    page_name = Column(String(255))
+    # Fernet-encrypted long-lived page access token
+    encrypted_page_token = Column(Text, nullable=False)
+    token_expires_at = Column(DateTime, nullable=True)  # page tokens usually don't expire
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    owner = relationship("User", back_populates="social_accounts")
+    targets = relationship("PostTarget", back_populates="account", cascade="all, delete-orphan")
+
+
+class Post(Base):
+    __tablename__ = "posts"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    caption = Column(Text, nullable=True)
+    media_type = Column(Enum(MediaType, native_enum=False, length=20), default=MediaType.text)
+    media_path = Column(String(500), nullable=True)   # primary media URL/path
+    media_paths = Column(Text, nullable=True)         # JSON list of media URLs/paths
+    link_url = Column(String(1000), nullable=True)    # optional link URL
+    scheduled_at = Column(DateTime, nullable=True)    # UTC naive; null = post immediately (unless draft)
+    status = Column(Enum(PostStatus, native_enum=False, length=20), default=PostStatus.draft)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    owner = relationship("User", back_populates="posts")
+    targets = relationship("PostTarget", back_populates="post", cascade="all, delete-orphan")
+
+    @property
+    def media_urls(self) -> list[str]:
+        if self.media_paths:
+            try:
+                parsed = json.loads(self.media_paths)
+                if isinstance(parsed, list):
+                    return [str(x) for x in parsed if x]
+            except (ValueError, TypeError):
+                pass
+        return [self.media_path] if self.media_path else []
+
+
+class PostTarget(Base):
+    """Join between a Post and a Page it should be published to, with per-page result."""
+    __tablename__ = "post_targets"
+
+    id = Column(Integer, primary_key=True)
+    post_id = Column(Integer, ForeignKey("posts.id"), nullable=False)
+    social_account_id = Column(Integer, ForeignKey("social_accounts.id"), nullable=False)
+    fb_post_id = Column(String(128), nullable=True)
+    status = Column(Enum(PostStatus, native_enum=False, length=20), default=PostStatus.scheduled)
+    error_message = Column(Text, nullable=True)
+    published_at = Column(DateTime, nullable=True)
+
+    post = relationship("Post", back_populates="targets")
+    account = relationship("SocialAccount", back_populates="targets")
+
+    @property
+    def fb_page_id(self) -> str | None:
+        return self.account.fb_page_id if self.account else None
+
+    @property
+    def page_name(self) -> str | None:
+        return self.account.page_name if self.account else None
+
+
+class AutoReplyRule(Base):
+    """Keyword-based auto-reply rule for Facebook Page post comments."""
+    __tablename__ = "auto_reply_rules"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    social_account_id = Column(Integer, ForeignKey("social_accounts.id"), nullable=True)  # null = all Pages
+    fb_post_id = Column(String(128), nullable=True)  # null = all posts
+    name = Column(String(255), nullable=False)
+    trigger_source = Column(String(20), default="both")  # both | comment | messenger
+    keywords = Column(Text, default="")  # comma-separated; empty or '*' matches any comment/message
+    reply_comment = Column(Text, nullable=True)
+    private_message = Column(Text, nullable=True)
+    quick_replies = Column(Text, nullable=True)  # comma-separated suggested questions (max 20 chars each)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    account = relationship("SocialAccount")
+
+    @property
+    def page_name(self) -> str | None:
+        return self.account.page_name if self.account else None
+
+
+class AutoReplyLog(Base):
+    """Audit log of incoming comments handled (or simulated) by the auto-reply chatbot."""
+    __tablename__ = "auto_reply_logs"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    rule_id = Column(Integer, ForeignKey("auto_reply_rules.id"), nullable=True)
+    social_account_id = Column(Integer, ForeignKey("social_accounts.id"), nullable=True)
+    fb_post_id = Column(String(128), nullable=True)
+    fb_comment_id = Column(String(128), nullable=True, index=True)
+    commenter_id = Column(String(64), nullable=True)
+    commenter_name = Column(String(255), nullable=True)
+    source = Column(String(20), default="comment")  # comment | messenger
+    comment_text = Column(Text, nullable=True)
+    comment_reply_sent = Column(Text, nullable=True)
+    private_message_sent = Column(Text, nullable=True)
+    quick_replies_sent = Column(Text, nullable=True)
+    status = Column(String(32), default="replied")  # replied | simulated | skipped | failed
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    account = relationship("SocialAccount")
+    rule = relationship("AutoReplyRule")
+
+    @property
+    def page_name(self) -> str | None:
+        return self.account.page_name if self.account else None
+
+    @property
+    def rule_name(self) -> str | None:
+        return self.rule.name if self.rule else None
+
+
+class ChatbotAISettings(Base):
+    """Per-user AI provider configuration for automatic comment & Messenger replies."""
+    __tablename__ = "chatbot_ai_settings"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
+    is_enabled = Column(Boolean, default=False)
+    provider = Column(String(32), default="gemini")  # gemini | openai | custom
+    api_base_url = Column(String(500), nullable=True)
+    model = Column(String(128), default="gemini-2.5-flash")
+    encrypted_api_key = Column(Text, nullable=True)
+    system_prompt = Column(Text, nullable=True)
+    reply_mode = Column(String(32), default="fallback")  # fallback | always
+    default_quick_replies = Column(Text, nullable=True)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)

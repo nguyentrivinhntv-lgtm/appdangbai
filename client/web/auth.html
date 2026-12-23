@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Xác thực Facebook</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background: #f5f7fb;
+            color: #1e293b;
+        }
+        .card {
+            background: #fff;
+            padding: 28px 32px;
+            border-radius: 14px;
+            box-shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+            max-width: 420px;
+            text-align: center;
+        }
+        .status { margin-top: 8px; color: #475569; font-size: 15px; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h3>Xác thực Facebook</h3>
+        <p id="status" class="status">Đang xử lý xác thực... Vui lòng chờ.</p>
+    </div>
+    <script>
+        async function processAuth() {
+            const statusEl = document.getElementById('status');
+            const params = new URLSearchParams(window.location.search);
+            const code = params.get('code');
+            const state = params.get('state');
+            const errorDesc = params.get('error_description') || params.get('error');
+
+            if (errorDesc) {
+                statusEl.textContent = 'Đã hủy hoặc xảy ra lỗi cấp quyền Facebook: ' + errorDesc;
+            }
+
+            // If launched from Flutter Web popup (flutter_web_auth_2), hand the callback URL back
+            // to the Flutter app so /auth/facebook/callback is invoked exactly once.
+            if (window.opener) {
+                try {
+                    window.opener.postMessage({ 'flutter-web-auth-2': window.location.href }, window.location.origin);
+                } catch (e) {}
+                try {
+                    window.opener.postMessage(window.location.href, window.location.origin);
+                } catch (e) {}
+                try {
+                    localStorage.setItem('flutter-web-auth-2', window.location.href);
+                } catch (e) {}
+
+                if (code) {
+                    statusEl.textContent = 'Đã nhận mã xác thực! Đang quay lại ứng dụng...';
+                }
+                setTimeout(() => { window.close(); }, 600);
+                return;
+            }
+
+            // Fallback when redirected directly in the same window (no window.opener)
+            if (!code) {
+                if (!errorDesc) statusEl.textContent = 'Không tìm thấy mã xác thực (code) trong đường dẫn.';
+                return;
+            }
+
+            try {
+                let token = localStorage.getItem('flutter.jwt_token');
+                let baseUrl = localStorage.getItem('flutter.api_base_url');
+                if (baseUrl) {
+                    baseUrl = baseUrl.replace(/^"|"$/g, '');
+                } else {
+                    baseUrl = 'http://localhost:8000';
+                }
+
+                if (!token) {
+                    statusEl.textContent = 'Lỗi: Bạn chưa đăng nhập vào FB Auto-Poster.';
+                    return;
+                }
+                token = token.replace(/^"|"$/g, '');
+
+                const qs = new URLSearchParams({ code });
+                if (state) qs.set('state', state);
+
+                const response = await fetch(baseUrl + '/auth/facebook/callback?' + qs.toString(), {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': 'Bearer ' + token,
+                        'Accept': 'application/json'
+                    }
+                });
+
+                if (response.ok) {
+                    statusEl.textContent = 'Kết nối thành công! Đang chuyển hướng...';
+                    setTimeout(() => { window.location.href = '/'; }, 1000);
+                } else {
+                    const text = await response.text();
+                    statusEl.textContent = 'Kết nối thất bại: ' + text;
+                }
+            } catch (e) {
+                statusEl.textContent = 'Lỗi kết nối máy chủ: ' + e;
+            }
+        }
+
+        processAuth();
+    </script>
+</body>
+</html>

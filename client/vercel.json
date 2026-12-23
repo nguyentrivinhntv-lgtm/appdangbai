@@ -1,0 +1,14 @@
+{
+  "headers": [
+    {
+      "source": "/auth.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/auth.html", "destination": "/auth.html" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
