@@ -115,6 +115,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     String triggerSource = existing?['trigger_source']?.toString() ?? 'both';
     int? selectedPageId = existing?['social_account_id'] as int?;
     bool isSaving = false;
+    String? dialogError;
 
     await showDialog(
       context: context,
@@ -128,6 +129,21 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (dialogError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Text(
+                        dialogError!,
+                        style: TextStyle(color: Colors.red.shade800, fontSize: 12.5),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   TextField(
                     controller: nameCtrl,
                     decoration: const InputDecoration(
@@ -218,16 +234,22 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               onPressed: isSaving
                   ? null
                   : () async {
-                      if (nameCtrl.text.trim().isEmpty) return;
-                      if (replyCtrl.text.trim().isEmpty && pmCtrl.text.trim().isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Vui lòng nhập nội dung trả lời bình luận hoặc tin nhắn inbox.'),
-                          ),
-                        );
+                      if (nameCtrl.text.trim().isEmpty) {
+                        setDialogState(() {
+                          dialogError = 'Vui lòng nhập Tên quy tắc trước khi lưu.';
+                        });
                         return;
                       }
-                      setDialogState(() => isSaving = true);
+                      if (replyCtrl.text.trim().isEmpty && pmCtrl.text.trim().isEmpty) {
+                        setDialogState(() {
+                          dialogError = 'Vui lòng nhập nội dung trả lời bình luận hoặc tin nhắn Messenger.';
+                        });
+                        return;
+                      }
+                      setDialogState(() {
+                        isSaving = true;
+                        dialogError = null;
+                      });
                       try {
                         if (existing == null) {
                           await ApiService().createChatbotRule(
@@ -256,12 +278,10 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                         if (ctx.mounted) Navigator.pop(ctx);
                         await _loadAll();
                       } catch (e) {
-                        setDialogState(() => isSaving = false);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(ApiService.formatError(e))),
-                          );
-                        }
+                        setDialogState(() {
+                          isSaving = false;
+                          dialogError = ApiService.formatError(e);
+                        });
                       }
                     },
               child: Text(existing == null ? 'Tạo quy tắc' : 'Lưu'),
@@ -413,6 +433,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     String provider = existing?['provider']?.toString() ?? 'gemini';
     bool isSaving = false;
     bool obscure = true;
+    String? dialogError;
 
     const presets = {
       'gemini': ('gemini-2.5-flash', ''),
@@ -435,6 +456,21 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (dialogError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Text(
+                        dialogError!,
+                        style: TextStyle(color: Colors.red.shade800, fontSize: 12.5),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   TextField(
                     controller: nameCtrl,
                     decoration: const InputDecoration(
@@ -520,15 +556,19 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               onPressed: isSaving
                   ? null
                   : () async {
-                      if (nameCtrl.text.trim().isEmpty) return;
+                      if (nameCtrl.text.trim().isEmpty) {
+                        setDialogState(() => dialogError = 'Vui lòng nhập Tên gợi nhớ trước khi lưu.');
+                        return;
+                      }
                       if (existing == null && provider != 'ollama' && keyCtrl.text.trim().isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Vui lòng nhập API Key.')),
-                        );
+                        setDialogState(() => dialogError = 'Vui lòng nhập API Key.');
                         return;
                       }
                       final priority = int.tryParse(priorityCtrl.text.trim()) ?? 1;
-                      setDialogState(() => isSaving = true);
+                      setDialogState(() {
+                        isSaving = true;
+                        dialogError = null;
+                      });
                       try {
                         if (existing == null) {
                           await ApiService().createChatbotAIProfile(
@@ -553,12 +593,10 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                         if (ctx.mounted) Navigator.pop(ctx);
                         await _loadAll();
                       } catch (e) {
-                        setDialogState(() => isSaving = false);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(ApiService.formatError(e))),
-                          );
-                        }
+                        setDialogState(() {
+                          isSaving = false;
+                          dialogError = ApiService.formatError(e);
+                        });
                       }
                     },
               child: Text(existing == null ? 'Thêm Model' : 'Lưu'),
