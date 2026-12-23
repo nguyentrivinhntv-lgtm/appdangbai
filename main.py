@@ -107,7 +107,7 @@ def oauth_https_relay(request: Request):
     return RedirectResponse(url=target, status_code=302)
 
 
-@app.get("/privacy", response_class=HTMLResponse)
+@app.api_route("/privacy", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def privacy_policy():
     return """<!DOCTYPE html>
 <html lang="vi">
@@ -134,7 +134,7 @@ def privacy_policy():
 </html>"""
 
 
-@app.get("/terms", response_class=HTMLResponse)
+@app.api_route("/terms", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def terms_of_service():
     return """<!DOCTYPE html>
 <html lang="vi">
@@ -154,7 +154,7 @@ def terms_of_service():
 </html>"""
 
 
-@app.get("/data-deletion", response_class=HTMLResponse)
+@app.api_route("/data-deletion", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def data_deletion_instructions():
     return """<!DOCTYPE html>
 <html lang="vi">
