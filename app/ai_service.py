@@ -55,7 +55,7 @@ def _build_instruction(system_prompt: Optional[str], source: str, commenter_name
 
 PROVIDER_DEFAULTS = {
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini"),
-    "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+    "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
     "deepseek": ("https://api.deepseek.com/v1", "deepseek-chat"),
     "openrouter": ("https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     "ollama": ("http://localhost:11434/v1", "llama3.2"),

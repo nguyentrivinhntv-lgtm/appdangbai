@@ -417,7 +417,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     const presets = {
       'gemini': ('gemini-2.5-flash', ''),
       'openai': ('gpt-4o-mini', ''),
-      'groq': ('llama-3.3-70b-versatile', 'https://api.groq.com/openai/v1'),
+      'groq': ('openai/gpt-oss-120b', 'https://api.groq.com/openai/v1'),
       'deepseek': ('deepseek-chat', 'https://api.deepseek.com/v1'),
       'openrouter': ('openai/gpt-4o-mini', 'https://openrouter.ai/api/v1'),
       'ollama': ('llama3.2', 'http://localhost:11434/v1'),
@@ -709,7 +709,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                             const presets = {
                               'gemini': ('gemini-2.5-flash', ''),
                               'openai': ('gpt-4o-mini', ''),
-                              'groq': ('llama-3.3-70b-versatile', 'https://api.groq.com/openai/v1'),
+                              'groq': ('openai/gpt-oss-120b', 'https://api.groq.com/openai/v1'),
                               'deepseek': ('deepseek-chat', 'https://api.deepseek.com/v1'),
                               'openrouter': ('openai/gpt-4o-mini', 'https://openrouter.ai/api/v1'),
                               'ollama': ('llama3.2', 'http://localhost:11434/v1'),
