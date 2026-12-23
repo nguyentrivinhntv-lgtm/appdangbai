@@ -207,9 +207,7 @@ def process_comment_event(
             return
 
         for account in accounts:
-            ai_cfg = _get_ai_settings(db, account.user_id)
-            use_ai_first = bool(ai_cfg and ai_cfg.is_enabled and ai_cfg.encrypted_api_key and ai_cfg.reply_mode == "always")
-
+            # Comments always use standard keyword rules (notify / invite to Messenger), never AI.
             rules = (
                 db.query(models.AutoReplyRule)
                 .filter_by(user_id=account.user_id, is_active=True)
@@ -223,29 +221,13 @@ def process_comment_event(
                 fb_post_id=fb_post_id,
                 source="comment",
             )
-
-            ai_result = None
-            if use_ai_first or not matched:
-                ai_result = _try_ai_reply(
-                    db=db,
-                    user_id=account.user_id,
-                    user_message=comment_text,
-                    source="comment",
-                    commenter_name=commenter_name,
-                )
-
-            if ai_result:
-                reply_msg = ai_result["reply"]
-                private_msg = ai_result["reply"]
-                quick_replies = ai_result.get("quick_replies") or []
-                matched_id = None
-            elif matched:
-                reply_msg = _render_template(matched.reply_comment, commenter_name)
-                private_msg = _render_template(matched.private_message, commenter_name)
-                quick_replies = _parse_quick_replies(matched.quick_replies)
-                matched_id = matched.id
-            else:
+            if not matched:
                 continue
+
+            reply_msg = _render_template(matched.reply_comment, commenter_name)
+            private_msg = _render_template(matched.private_message, commenter_name)
+            quick_replies = _parse_quick_replies(matched.quick_replies)
+            matched_id = matched.id
 
             sent_comment_reply = None
             sent_private_reply = None
@@ -259,7 +241,7 @@ def process_comment_event(
                         sent_comment_reply = reply_msg
                     except facebook_service.FacebookAPIError as e:
                         errors.append(f"Comment reply error: {e}")
-                if private_msg and (matched_id is not None or (ai_result and os.getenv("AI_SEND_PRIVATE_REPLY_ON_COMMENT", "false").lower() == "true")):
+                if private_msg:
                     try:
                         facebook_service.send_private_reply(
                             fb_page_id,
@@ -329,7 +311,7 @@ def process_messenger_event(
 
         for account in accounts:
             ai_cfg = _get_ai_settings(db, account.user_id)
-            use_ai_first = bool(ai_cfg and ai_cfg.is_enabled and ai_cfg.encrypted_api_key and ai_cfg.reply_mode == "always")
+            use_ai_first = bool(ai_cfg and ai_cfg.is_enabled and ai_cfg.reply_mode == "always")
 
             rules = (
                 db.query(models.AutoReplyRule)
