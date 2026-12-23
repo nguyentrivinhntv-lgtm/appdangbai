@@ -152,3 +152,29 @@ def terms_of_service():
   <p>Ứng dụng <strong>FB Auto-Poster (appdangbai)</strong> hỗ trợ quản trị viên tự động hóa việc đăng bài và trả lời bình luận trên các Trang Facebook do mình sở hữu hoặc quản lý, tuân thủ chính sách nền tảng Meta.</p>
 </body>
 </html>"""
+
+
+@app.get("/data-deletion", response_class=HTMLResponse)
+def data_deletion_instructions():
+    return """<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hướng dẫn xóa dữ liệu người dùng - FB Auto-Poster</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #1e293b; }
+    h1 { color: #1877f2; }
+    ol { padding-left: 20px; }
+  </style>
+</head>
+<body>
+  <h1>Hướng dẫn xóa dữ liệu người dùng (Data Deletion Instructions)</h1>
+  <p>Ứng dụng <strong>FB Auto-Poster (appdangbai)</strong> tôn trọng quyền riêng tư của bạn. Bạn có thể tự xóa hoặc yêu cầu xóa toàn bộ dữ liệu liên quan đến tài khoản Facebook theo các bước sau:</p>
+  <ol>
+    <li><strong>Ngắt kết nối Trang trực tiếp trong ứng dụng:</strong> Đăng nhập vào <em>FB Auto-Poster</em> → mục <strong>Trang</strong> → bấm biểu tượng xóa cạnh Trang Facebook muốn gỡ bỏ. Hệ thống sẽ xóa token truy cập và dữ liệu liên kết của Trang đó ngay lập tức.</li>
+    <li><strong>Thu hồi quyền từ phía Facebook:</strong> Vào <em>Facebook → Cài đặt &amp; quyền riêng tư → Cài đặt → Tích hợp doanh nghiệp (Business Integrations)</em> → chọn <strong>appdangbaimoi</strong> → bấm <strong>Gỡ (Remove)</strong>.</li>
+    <li><strong>Yêu cầu xóa toàn bộ tài khoản &amp; lịch sử:</strong> Gửi email yêu cầu đến quản trị viên ứng dụng kèm địa chỉ email đăng nhập. Toàn bộ dữ liệu sẽ được xóa vĩnh viễn trong vòng 48 giờ.</li>
+  </ol>
+</body>
+</html>"""
