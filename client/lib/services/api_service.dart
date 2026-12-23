@@ -12,7 +12,8 @@ class ApiService {
   static const _baseUrlKey = 'api_base_url';
 
   late final Dio dio;
-  final StreamController<void> _unauthorizedController = StreamController<void>.broadcast();
+  final StreamController<void> _unauthorizedController =
+      StreamController<void>.broadcast();
 
   Stream<void> get onUnauthorized => _unauthorizedController.stream;
 
@@ -117,10 +118,10 @@ class ApiService {
   }
 
   Future<void> register(String email, String password) async {
-    await dio.post('/auth/register', data: {
-      'email': email.trim(),
-      'password': password,
-    });
+    await dio.post(
+      '/auth/register',
+      data: {'email': email.trim(), 'password': password},
+    );
   }
 
   Future<void> logout() async {
@@ -135,12 +136,12 @@ class ApiService {
 
   // --- Facebook Pages ---
 
-  Future<Map<String, dynamic>> getFacebookLoginUrl({String? redirectUri}) async {
+  Future<Map<String, dynamic>> getFacebookLoginUrl({
+    String? redirectUri,
+  }) async {
     final res = await dio.get(
       '/auth/facebook/login-url',
-      queryParameters: {
-        if (redirectUri != null) 'redirect_uri': redirectUri,
-      },
+      queryParameters: {if (redirectUri != null) 'redirect_uri': redirectUri},
     );
     return Map<String, dynamic>.from(res.data);
   }
@@ -161,7 +162,38 @@ class ApiService {
     return Map<String, dynamic>.from(res.data);
   }
 
-  Future<List<Map<String, dynamic>>> getPages({bool includeInactive = false}) async {
+  Future<Map<String, dynamic>> getTikTokLoginUrl({String? redirectUri}) async {
+    final res = await dio.get(
+      '/auth/tiktok/login-url',
+      queryParameters: {if (redirectUri != null) 'redirect_uri': redirectUri},
+    );
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<Map<String, dynamic>> completeTikTokCallback(
+    String code, {
+    required String state,
+    required String redirectUri,
+  }) async {
+    final res = await dio.get(
+      '/auth/tiktok/callback',
+      queryParameters: {
+        'code': code,
+        'state': state,
+        'redirect_uri': redirectUri,
+      },
+    );
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<Map<String, dynamic>> getTikTokCreatorInfo(int accountId) async {
+    final res = await dio.get('/auth/tiktok/accounts/$accountId/creator-info');
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<List<Map<String, dynamic>>> getPages({
+    bool includeInactive = false,
+  }) async {
     final res = await dio.get(
       '/auth/facebook/pages',
       queryParameters: {'include_inactive': includeInactive},
@@ -171,9 +203,35 @@ class ApiService {
     );
   }
 
-  Future<Map<String, dynamic>> togglePageActive(int accountId, bool isActive) async {
+  Future<List<Map<String, dynamic>>> getAccounts({
+    bool includeInactive = false,
+  }) async {
+    final res = await dio.get(
+      '/auth/accounts',
+      queryParameters: {'include_inactive': includeInactive},
+    );
+    return List<Map<String, dynamic>>.from(
+      (res.data as List).map((e) => Map<String, dynamic>.from(e)),
+    );
+  }
+
+  Future<Map<String, dynamic>> togglePageActive(
+    int accountId,
+    bool isActive,
+  ) async {
     final res = await dio.patch(
       '/auth/facebook/pages/$accountId',
+      data: {'is_active': isActive},
+    );
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<Map<String, dynamic>> toggleAccountActive(
+    int accountId,
+    bool isActive,
+  ) async {
+    final res = await dio.patch(
+      '/auth/accounts/$accountId',
       data: {'is_active': isActive},
     );
     return Map<String, dynamic>.from(res.data);
@@ -186,6 +244,10 @@ class ApiService {
 
   Future<void> disconnectPage(int accountId) async {
     await dio.delete('/auth/facebook/pages/$accountId');
+  }
+
+  Future<void> disconnectAccount(int accountId) async {
+    await dio.delete('/auth/accounts/$accountId');
   }
 
   // --- Media & Posts ---
@@ -228,6 +290,14 @@ class ApiService {
     List<String> mediaPaths = const [],
     String? linkUrl,
     DateTime? scheduledAt,
+    bool tiktokConsent = false,
+    String? tiktokPrivacyLevel,
+    bool tiktokAllowComment = false,
+    bool tiktokAllowDuet = false,
+    bool tiktokAllowStitch = false,
+    bool tiktokDiscloseCommercial = false,
+    bool tiktokBrandContent = false,
+    bool tiktokBrandOrganic = false,
     bool isDraft = false,
     required List<int> targetAccountIds,
   }) async {
@@ -240,6 +310,14 @@ class ApiService {
         'media_paths': mediaPaths,
         'link_url': linkUrl,
         'scheduled_at': scheduledAt?.toUtc().toIso8601String(),
+        'tiktok_consent': tiktokConsent,
+        'tiktok_privacy_level': tiktokPrivacyLevel,
+        'tiktok_allow_comment': tiktokAllowComment,
+        'tiktok_allow_duet': tiktokAllowDuet,
+        'tiktok_allow_stitch': tiktokAllowStitch,
+        'tiktok_disclose_commercial': tiktokDiscloseCommercial,
+        'tiktok_brand_content': tiktokBrandContent,
+        'tiktok_brand_organic': tiktokBrandOrganic,
         'is_draft': isDraft,
         'target_account_ids': targetAccountIds,
       },
@@ -254,6 +332,14 @@ class ApiService {
     List<String>? mediaPaths,
     String? linkUrl,
     DateTime? scheduledAt,
+    bool? tiktokConsent,
+    String? tiktokPrivacyLevel,
+    bool? tiktokAllowComment,
+    bool? tiktokAllowDuet,
+    bool? tiktokAllowStitch,
+    bool? tiktokDiscloseCommercial,
+    bool? tiktokBrandContent,
+    bool? tiktokBrandOrganic,
     bool? isDraft,
     List<int>? targetAccountIds,
   }) async {
@@ -262,10 +348,25 @@ class ApiService {
       data: {
         if (caption != null) 'caption': caption,
         if (mediaType != null) 'media_type': mediaType,
-        if (mediaPaths != null) 'media_path': mediaPaths.isNotEmpty ? mediaPaths.first : null,
+        if (mediaPaths != null)
+          'media_path': mediaPaths.isNotEmpty ? mediaPaths.first : null,
         if (mediaPaths != null) 'media_paths': mediaPaths,
         if (linkUrl != null) 'link_url': linkUrl,
-        if (scheduledAt != null) 'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+        if (scheduledAt != null)
+          'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+        if (tiktokConsent != null) 'tiktok_consent': tiktokConsent,
+        if (tiktokPrivacyLevel != null)
+          'tiktok_privacy_level': tiktokPrivacyLevel,
+        if (tiktokAllowComment != null)
+          'tiktok_allow_comment': tiktokAllowComment,
+        if (tiktokAllowDuet != null) 'tiktok_allow_duet': tiktokAllowDuet,
+        if (tiktokAllowStitch != null) 'tiktok_allow_stitch': tiktokAllowStitch,
+        if (tiktokDiscloseCommercial != null)
+          'tiktok_disclose_commercial': tiktokDiscloseCommercial,
+        if (tiktokBrandContent != null)
+          'tiktok_brand_content': tiktokBrandContent,
+        if (tiktokBrandOrganic != null)
+          'tiktok_brand_organic': tiktokBrandOrganic,
         if (isDraft != null) 'is_draft': isDraft,
         if (targetAccountIds != null) 'target_account_ids': targetAccountIds,
       },
@@ -322,17 +423,20 @@ class ApiService {
     String? quickReplies,
     bool isActive = true,
   }) async {
-    final res = await dio.post('/chatbot/rules', data: {
-      'name': name,
-      'social_account_id': socialAccountId,
-      'fb_post_id': fbPostId,
-      'trigger_source': triggerSource,
-      'keywords': keywords,
-      'reply_comment': replyComment,
-      'private_message': privateMessage,
-      'quick_replies': quickReplies,
-      'is_active': isActive,
-    });
+    final res = await dio.post(
+      '/chatbot/rules',
+      data: {
+        'name': name,
+        'social_account_id': socialAccountId,
+        'fb_post_id': fbPostId,
+        'trigger_source': triggerSource,
+        'keywords': keywords,
+        'reply_comment': replyComment,
+        'private_message': privateMessage,
+        'quick_replies': quickReplies,
+        'is_active': isActive,
+      },
+    );
     return Map<String, dynamic>.from(res.data);
   }
 
@@ -348,17 +452,20 @@ class ApiService {
     String? quickReplies,
     bool? isActive,
   }) async {
-    final res = await dio.patch('/chatbot/rules/$ruleId', data: {
-      if (name != null) 'name': name,
-      if (socialAccountId != null) 'social_account_id': socialAccountId,
-      if (fbPostId != null) 'fb_post_id': fbPostId,
-      if (triggerSource != null) 'trigger_source': triggerSource,
-      if (keywords != null) 'keywords': keywords,
-      if (replyComment != null) 'reply_comment': replyComment,
-      if (privateMessage != null) 'private_message': privateMessage,
-      if (quickReplies != null) 'quick_replies': quickReplies,
-      if (isActive != null) 'is_active': isActive,
-    });
+    final res = await dio.patch(
+      '/chatbot/rules/$ruleId',
+      data: {
+        if (name != null) 'name': name,
+        if (socialAccountId != null) 'social_account_id': socialAccountId,
+        if (fbPostId != null) 'fb_post_id': fbPostId,
+        if (triggerSource != null) 'trigger_source': triggerSource,
+        if (keywords != null) 'keywords': keywords,
+        if (replyComment != null) 'reply_comment': replyComment,
+        if (privateMessage != null) 'private_message': privateMessage,
+        if (quickReplies != null) 'quick_replies': quickReplies,
+        if (isActive != null) 'is_active': isActive,
+      },
+    );
     return Map<String, dynamic>.from(res.data);
   }
 
@@ -380,14 +487,17 @@ class ApiService {
     String? fbPostId,
     String commenterName = 'Khách hàng thử nghiệm',
   }) async {
-    final res = await dio.post('/chatbot/simulate', data: {
-      'comment_text': commentText,
-      'source': source,
-      'social_account_id': socialAccountId,
-      'fb_post_id': fbPostId,
-      'commenter_name': commenterName,
-      'save_log': true,
-    });
+    final res = await dio.post(
+      '/chatbot/simulate',
+      data: {
+        'comment_text': commentText,
+        'source': source,
+        'social_account_id': socialAccountId,
+        'fb_post_id': fbPostId,
+        'commenter_name': commenterName,
+        'save_log': true,
+      },
+    );
     return Map<String, dynamic>.from(res.data);
   }
 
@@ -412,17 +522,20 @@ class ApiService {
     required String replyMode,
     String? defaultQuickReplies,
   }) async {
-    final res = await dio.put('/chatbot/ai-settings', data: {
-      'is_enabled': isEnabled,
-      'provider': provider,
-      'api_base_url': apiBaseUrl,
-      'model': model,
-      if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
-      'clear_api_key': clearApiKey,
-      'system_prompt': systemPrompt,
-      'reply_mode': replyMode,
-      'default_quick_replies': defaultQuickReplies,
-    });
+    final res = await dio.put(
+      '/chatbot/ai-settings',
+      data: {
+        'is_enabled': isEnabled,
+        'provider': provider,
+        'api_base_url': apiBaseUrl,
+        'model': model,
+        if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
+        'clear_api_key': clearApiKey,
+        'system_prompt': systemPrompt,
+        'reply_mode': replyMode,
+        'default_quick_replies': defaultQuickReplies,
+      },
+    );
     return Map<String, dynamic>.from(res.data);
   }
 
@@ -431,11 +544,14 @@ class ApiService {
     String source = 'messenger',
     int? profileId,
   }) async {
-    final res = await dio.post('/chatbot/ai-test', data: {
-      'message': message,
-      'source': source,
-      if (profileId != null) 'profile_id': profileId,
-    });
+    final res = await dio.post(
+      '/chatbot/ai-test',
+      data: {
+        'message': message,
+        'source': source,
+        if (profileId != null) 'profile_id': profileId,
+      },
+    );
     return Map<String, dynamic>.from(res.data);
   }
 
@@ -455,15 +571,18 @@ class ApiService {
     int priority = 1,
     bool isActive = true,
   }) async {
-    final res = await dio.post('/chatbot/ai-profiles', data: {
-      'name': name,
-      'provider': provider,
-      'api_base_url': apiBaseUrl,
-      'model': model,
-      if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
-      'priority': priority,
-      'is_active': isActive,
-    });
+    final res = await dio.post(
+      '/chatbot/ai-profiles',
+      data: {
+        'name': name,
+        'provider': provider,
+        'api_base_url': apiBaseUrl,
+        'model': model,
+        if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
+        'priority': priority,
+        'is_active': isActive,
+      },
+    );
     return Map<String, dynamic>.from(res.data);
   }
 
@@ -478,16 +597,19 @@ class ApiService {
     int? priority,
     bool? isActive,
   }) async {
-    final res = await dio.patch('/chatbot/ai-profiles/$profileId', data: {
-      if (name != null) 'name': name,
-      if (provider != null) 'provider': provider,
-      if (apiBaseUrl != null) 'api_base_url': apiBaseUrl,
-      if (model != null) 'model': model,
-      if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
-      'clear_api_key': clearApiKey,
-      if (priority != null) 'priority': priority,
-      if (isActive != null) 'is_active': isActive,
-    });
+    final res = await dio.patch(
+      '/chatbot/ai-profiles/$profileId',
+      data: {
+        if (name != null) 'name': name,
+        if (provider != null) 'provider': provider,
+        if (apiBaseUrl != null) 'api_base_url': apiBaseUrl,
+        if (model != null) 'model': model,
+        if (apiKey != null && apiKey.isNotEmpty) 'api_key': apiKey,
+        'clear_api_key': clearApiKey,
+        if (priority != null) 'priority': priority,
+        if (isActive != null) 'is_active': isActive,
+      },
+    );
     return Map<String, dynamic>.from(res.data);
   }
 

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 
 class _PickedMediaItem {
@@ -21,11 +22,7 @@ class ComposerScreen extends StatefulWidget {
   final Map<String, dynamic>? existingPost;
   final VoidCallback? onPostSaved;
 
-  const ComposerScreen({
-    super.key,
-    this.existingPost,
-    this.onPostSaved,
-  });
+  const ComposerScreen({super.key, this.existingPost, this.onPostSaved});
 
   @override
   State<ComposerScreen> createState() => _ComposerScreenState();
@@ -37,23 +34,46 @@ class _ComposerScreenState extends State<ComposerScreen> {
 
   List<Map<String, dynamic>> _pages = [];
   final Set<int> _selectedPageIds = {};
+  final Map<int, Map<String, dynamic>> _tiktokCreatorInfo = {};
+  final Set<int> _loadingTikTokInfoIds = {};
 
   String _mediaType = 'text'; // text | image | video | link
   final List<_PickedMediaItem> _mediaItems = [];
   String _publishMode = 'now'; // now | schedule | draft
   DateTime? _scheduledTime;
+  bool _tiktokConsentGiven = false;
+  String? _tiktokPrivacyLevel;
+  bool _tiktokAllowComment = false;
+  bool _tiktokAllowDuet = false;
+  bool _tiktokAllowStitch = false;
+  bool _tiktokDiscloseCommercial = false;
+  bool _tiktokBrandContent = false;
+  bool _tiktokBrandOrganic = false;
 
   bool _isLoadingPages = true;
   bool _isSubmitting = false;
 
   bool get _isEditing => widget.existingPost != null;
 
+  void _resetTikTokPublishingOptions() {
+    _tiktokConsentGiven = false;
+    _tiktokPrivacyLevel = null;
+    _tiktokAllowComment = false;
+    _tiktokAllowDuet = false;
+    _tiktokAllowStitch = false;
+    _tiktokDiscloseCommercial = false;
+    _tiktokBrandContent = false;
+    _tiktokBrandOrganic = false;
+  }
+
   @override
   void initState() {
     super.initState();
     _prefillFromExisting();
     _fetchPages();
-    _captionController.addListener(() => setState(() {}));
+    _captionController.addListener(
+      () => setState(() => _tiktokConsentGiven = false),
+    );
     _linkController.addListener(() => setState(() {}));
   }
 
@@ -61,6 +81,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
     final post = widget.existingPost;
     if (post == null) return;
     _captionController.text = post['caption']?.toString() ?? '';
+    _tiktokConsentGiven = post['tiktok_consent'] == true;
+    _tiktokPrivacyLevel = post['tiktok_privacy_level']?.toString();
+    _tiktokAllowComment = post['tiktok_allow_comment'] == true;
+    _tiktokAllowDuet = post['tiktok_allow_duet'] == true;
+    _tiktokAllowStitch = post['tiktok_allow_stitch'] == true;
+    _tiktokDiscloseCommercial = post['tiktok_disclose_commercial'] == true;
+    _tiktokBrandContent = post['tiktok_brand_content'] == true;
+    _tiktokBrandOrganic = post['tiktok_brand_organic'] == true;
     _mediaType = post['media_type']?.toString() ?? 'text';
     _linkController.text = post['link_url']?.toString() ?? '';
 
@@ -69,10 +97,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
       rawPaths.add(post['media_path'].toString());
     }
     for (final url in rawPaths) {
-      _mediaItems.add(_PickedMediaItem(
-        uploadedUrl: url,
-        name: url.split('/').last,
-      ));
+      _mediaItems.add(
+        _PickedMediaItem(uploadedUrl: url, name: url.split('/').last),
+      );
     }
 
     final status = post['status']?.toString();
@@ -103,7 +130,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   Future<void> _fetchPages() async {
     setState(() => _isLoadingPages = true);
     try {
-      final pages = await ApiService().getPages();
+      final pages = await ApiService().getAccounts();
       if (!mounted) return;
       setState(() {
         _pages = pages;
@@ -111,14 +138,87 @@ class _ComposerScreenState extends State<ComposerScreen> {
           _selectedPageIds.add(_pages.first['id'] as int);
         }
       });
+      for (final account in pages) {
+        final id = account['id'] as int;
+        if (account['platform'] == 'tiktok' && _selectedPageIds.contains(id)) {
+          await _loadTikTokCreatorInfo(id);
+        }
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Không tải được danh sách Trang: ${ApiService.formatError(e)}')),
+          SnackBar(
+            content: Text(
+              'Không tải được danh sách Trang: ${ApiService.formatError(e)}',
+            ),
+          ),
         );
       }
     } finally {
       if (mounted) setState(() => _isLoadingPages = false);
+    }
+  }
+
+  List<Map<String, dynamic>> get _selectedTikTokAccounts => _pages
+      .where(
+        (account) =>
+            account['platform'] == 'tiktok' &&
+            _selectedPageIds.contains(account['id']),
+      )
+      .toList();
+
+  bool get _tiktokPrivacyAvailable =>
+      _selectedTikTokAccounts.isNotEmpty &&
+      _selectedTikTokAccounts.every((account) {
+        final info = _tiktokCreatorInfo[account['id'] as int];
+        final levels = info?['privacy_level_options'];
+        return levels is List && levels.contains('SELF_ONLY');
+      });
+
+  bool get _canSubmitWithTikTokOptions {
+    if (_publishMode == 'draft' || _selectedTikTokAccounts.isEmpty) return true;
+    if (_mediaType != 'video' || _mediaItems.length != 1) return false;
+    if (_tiktokPrivacyLevel != 'SELF_ONLY' ||
+        !_tiktokPrivacyAvailable ||
+        !_tiktokConsentGiven) {
+      return false;
+    }
+    if (_selectedTikTokAccounts.any((account) {
+      final info = _tiktokCreatorInfo[account['id'] as int];
+      return info == null || info['can_post'] == false;
+    })) {
+      return false;
+    }
+    if (_tiktokDiscloseCommercial &&
+        !_tiktokBrandContent &&
+        !_tiktokBrandOrganic) {
+      return false;
+    }
+    return !_tiktokBrandContent || _tiktokPrivacyLevel != 'SELF_ONLY';
+  }
+
+  Future<void> _loadTikTokCreatorInfo(int accountId) async {
+    if (_loadingTikTokInfoIds.contains(accountId) ||
+        _tiktokCreatorInfo.containsKey(accountId)) {
+      return;
+    }
+    setState(() => _loadingTikTokInfoIds.add(accountId));
+    try {
+      final info = await ApiService().getTikTokCreatorInfo(accountId);
+      if (!mounted) return;
+      setState(() => _tiktokCreatorInfo[accountId] = info);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Không tải được thông tin TikTok: ${ApiService.formatError(e)}',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingTikTokInfoIds.remove(accountId));
     }
   }
 
@@ -136,6 +236,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
     setState(() {
       _mediaType = 'image';
       _mediaItems.addAll(loaded);
+      _tiktokConsentGiven = false;
     });
   }
 
@@ -148,6 +249,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
       _mediaItems
         ..clear()
         ..add(_PickedMediaItem(file: video, name: video.name));
+      _tiktokConsentGiven = false;
     });
   }
 
@@ -168,7 +270,13 @@ class _ComposerScreenState extends State<ComposerScreen> {
     if (time == null) return;
     setState(() {
       _publishMode = 'schedule';
-      _scheduledTime = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      _scheduledTime = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
     });
   }
 
@@ -183,16 +291,75 @@ class _ComposerScreenState extends State<ComposerScreen> {
     final current = _captionController.text;
     final updated = current.isEmpty ? snippet : '$current\n$snippet';
     _captionController.text = updated;
-    _captionController.selection = TextSelection.collapsed(offset: updated.length);
+    _captionController.selection = TextSelection.collapsed(
+      offset: updated.length,
+    );
   }
 
   Future<void> _submitPost() async {
     final isDraft = _publishMode == 'draft';
+    final tiktokAccounts = _selectedTikTokAccounts;
     if (!isDraft && _selectedPageIds.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng chọn ít nhất một Trang đích.')),
+        const SnackBar(
+          content: Text('Vui lòng chọn ít nhất một tài khoản đích.'),
+        ),
       );
       return;
+    }
+
+    if (!isDraft && tiktokAccounts.isNotEmpty) {
+      if (_mediaType != 'video' || _mediaItems.length != 1) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('TikTok yêu cầu chọn đúng một video.')),
+        );
+        return;
+      }
+      if (!_tiktokConsentGiven) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Vui lòng xác nhận đồng ý đăng video lên TikTok.'),
+          ),
+        );
+        return;
+      }
+      final creatorInfoIsReady = tiktokAccounts.every((account) {
+        final info = _tiktokCreatorInfo[account['id'] as int];
+        final levels = info?['privacy_level_options'];
+        return levels is List &&
+            levels.contains('SELF_ONLY') &&
+            info?['can_post'] != false;
+      });
+      if (!creatorInfoIsReady) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Tài khoản TikTok chưa sẵn sàng đăng riêng tư hoặc đã đạt giới hạn bài đăng.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (_tiktokPrivacyLevel != 'SELF_ONLY') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Vui lòng chọn quyền riêng tư Chỉ mình tôi cho TikTok.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (_tiktokDiscloseCommercial &&
+          !_tiktokBrandContent &&
+          !_tiktokBrandOrganic) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Vui lòng chọn nội dung quảng bá thương hiệu nào.'),
+          ),
+        );
+        return;
+      }
     }
 
     if (_publishMode == 'schedule') {
@@ -204,7 +371,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
       }
       if (_scheduledTime!.isBefore(DateTime.now())) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Thời gian hẹn đăng phải ở trong tương lai.')),
+          const SnackBar(
+            content: Text('Thời gian hẹn đăng phải ở trong tương lai.'),
+          ),
         );
         return;
       }
@@ -236,6 +405,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
           mediaPaths: uploadedUrls,
           linkUrl: linkUrl,
           scheduledAt: scheduledAt,
+          tiktokConsent: _tiktokConsentGiven,
+          tiktokPrivacyLevel: _tiktokPrivacyLevel,
+          tiktokAllowComment: _tiktokAllowComment,
+          tiktokAllowDuet: _tiktokAllowDuet,
+          tiktokAllowStitch: _tiktokAllowStitch,
+          tiktokDiscloseCommercial: _tiktokDiscloseCommercial,
+          tiktokBrandContent: _tiktokBrandContent,
+          tiktokBrandOrganic: _tiktokBrandOrganic,
           isDraft: isDraft,
           targetAccountIds: _selectedPageIds.toList(),
         );
@@ -246,6 +423,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
           mediaPaths: uploadedUrls,
           linkUrl: linkUrl,
           scheduledAt: scheduledAt,
+          tiktokConsent: _tiktokConsentGiven,
+          tiktokPrivacyLevel: _tiktokPrivacyLevel,
+          tiktokAllowComment: _tiktokAllowComment,
+          tiktokAllowDuet: _tiktokAllowDuet,
+          tiktokAllowStitch: _tiktokAllowStitch,
+          tiktokDiscloseCommercial: _tiktokDiscloseCommercial,
+          tiktokBrandContent: _tiktokBrandContent,
+          tiktokBrandOrganic: _tiktokBrandOrganic,
           isDraft: isDraft,
           targetAccountIds: _selectedPageIds.toList(),
         );
@@ -258,8 +443,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
             isDraft
                 ? 'Đã lưu vào Bản nháp!'
                 : (_publishMode == 'schedule'
-                    ? 'Đã lên lịch đăng bài thành công!'
-                    : 'Đã gửi bài viết để đăng ngay!'),
+                      ? 'Đã lên lịch đăng bài thành công!'
+                      : 'Đã gửi bài viết để đăng ngay!'),
           ),
         ),
       );
@@ -274,6 +459,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
           _mediaType = 'text';
           _publishMode = 'now';
           _scheduledTime = null;
+          _tiktokConsentGiven = false;
+          _tiktokPrivacyLevel = null;
+          _tiktokAllowComment = false;
+          _tiktokAllowDuet = false;
+          _tiktokAllowStitch = false;
+          _tiktokDiscloseCommercial = false;
+          _tiktokBrandContent = false;
+          _tiktokBrandOrganic = false;
         });
         widget.onPostSaved?.call();
       }
@@ -293,12 +486,29 @@ class _ComposerScreenState extends State<ComposerScreen> {
     return '${two(dt.day)}/${two(dt.month)}/${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
   }
 
+  Future<void> _openTikTokPolicy(String url) async {
+    final opened = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không thể mở trang chính sách TikTok.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final selectedNames = _pages
         .where((p) => _selectedPageIds.contains(p['id']))
-        .map((p) => p['page_name']?.toString() ?? 'Page')
+        .map((p) {
+          final name = p['page_name']?.toString() ?? 'Tài khoản';
+          return p['platform'] == 'tiktok'
+              ? 'TikTok: $name'
+              : 'Facebook: $name';
+        })
         .toList();
 
     final body = RefreshIndicator(
@@ -306,7 +516,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          // 1. Target Pages Card
+          // 1. Target accounts card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -317,22 +527,38 @@ class _ComposerScreenState extends State<ComposerScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Trang đích (${_selectedPageIds.length}/${_pages.length})',
-                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                        'Tài khoản đích (${_selectedPageIds.length}/${_pages.length})',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       if (_pages.isNotEmpty)
                         TextButton(
                           onPressed: () {
+                            final selectAll =
+                                _selectedPageIds.length != _pages.length;
                             setState(() {
-                              if (_selectedPageIds.length == _pages.length) {
+                              _resetTikTokPublishingOptions();
+                              if (!selectAll) {
                                 _selectedPageIds.clear();
                               } else {
-                                _selectedPageIds.addAll(_pages.map((p) => p['id'] as int));
+                                _selectedPageIds.addAll(
+                                  _pages.map((p) => p['id'] as int),
+                                );
                               }
                             });
+                            if (selectAll) {
+                              for (final account in _pages.where(
+                                (item) => item['platform'] == 'tiktok',
+                              )) {
+                                _loadTikTokCreatorInfo(account['id'] as int);
+                              }
+                            }
                           },
                           child: Text(
-                            _selectedPageIds.length == _pages.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả',
+                            _selectedPageIds.length == _pages.length
+                                ? 'Bỏ chọn tất cả'
+                                : 'Chọn tất cả',
                           ),
                         ),
                     ],
@@ -342,8 +568,11 @@ class _ComposerScreenState extends State<ComposerScreen> {
                     const LinearProgressIndicator()
                   else if (_pages.isEmpty)
                     Text(
-                      'Chưa có Trang Facebook nào đang hoạt động. Vui lòng kết nối Trang ở mục Trang trước.',
-                      style: TextStyle(color: Colors.orange.shade800, fontSize: 13),
+                      'Chưa có tài khoản mạng xã hội đang hoạt động. Hãy kết nối ở mục Trang trước.',
+                      style: TextStyle(
+                        color: Colors.orange.shade800,
+                        fontSize: 13,
+                      ),
                     )
                   else
                     Wrap(
@@ -354,8 +583,16 @@ class _ComposerScreenState extends State<ComposerScreen> {
                         final selected = _selectedPageIds.contains(id);
                         return FilterChip(
                           selected: selected,
-                          avatar: const Icon(Icons.flag, size: 16),
-                          label: Text(page['page_name']?.toString() ?? 'Page #$id'),
+                          avatar: Icon(
+                            page['platform'] == 'tiktok'
+                                ? Icons.music_note
+                                : Icons.flag,
+                            size: 16,
+                          ),
+                          label: Text(
+                            '${page['platform'] == 'tiktok' ? 'TikTok' : 'Facebook'}: '
+                            '${page['page_name']?.toString() ?? 'Tài khoản #$id'}',
+                          ),
                           onSelected: (val) {
                             setState(() {
                               if (val) {
@@ -363,11 +600,232 @@ class _ComposerScreenState extends State<ComposerScreen> {
                               } else {
                                 _selectedPageIds.remove(id);
                               }
+                              if (page['platform'] == 'tiktok') {
+                                _resetTikTokPublishingOptions();
+                              }
                             });
+                            if (val && page['platform'] == 'tiktok') {
+                              _loadTikTokCreatorInfo(id);
+                            }
                           },
                         );
                       }).toList(),
                     ),
+                  if (_selectedTikTokAccounts.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    ..._selectedTikTokAccounts.map((account) {
+                      final id = account['id'] as int;
+                      final info = _tiktokCreatorInfo[id];
+                      final privacyOptions = info?['privacy_level_options'];
+                      final canPostPrivately =
+                          privacyOptions is List &&
+                          privacyOptions.contains('SELF_ONLY');
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0x0A000000),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _loadingTikTokInfoIds.contains(id)
+                                  ? 'Đang kiểm tra quyền đăng TikTok...'
+                                  : info == null
+                                  ? 'Chưa lấy được thông tin quyền đăng TikTok.'
+                                  : 'Đăng tới ${info['creator_nickname'] ?? account['page_name']} '
+                                        '(@${info['creator_username'] ?? account['fb_page_id']})'
+                                        '${canPostPrivately ? '' : ' • Không thể đăng riêng tư'}',
+                              style: TextStyle(
+                                color: canPostPrivately
+                                    ? null
+                                    : Colors.orange.shade900,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (info != null && info['can_post'] == false)
+                              const Text(
+                                'Tài khoản hiện không thể đăng thêm bài. Hãy thử lại sau.',
+                                style: TextStyle(color: Colors.red),
+                              ),
+                          ],
+                        ),
+                      );
+                    }),
+                    if (_publishMode != 'draft') ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: _tiktokPrivacyLevel,
+                        decoration: const InputDecoration(
+                          labelText: 'Quyền riêng tư TikTok (bắt buộc chọn)',
+                        ),
+                        items: [
+                          if (_tiktokPrivacyAvailable)
+                            const DropdownMenuItem(
+                              value: 'SELF_ONLY',
+                              child: Text('Chỉ mình tôi'),
+                            ),
+                        ],
+                        onChanged: _tiktokPrivacyAvailable
+                            ? (value) => setState(() {
+                                _tiktokPrivacyLevel = value;
+                                _tiktokConsentGiven = false;
+                              })
+                            : null,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'App chưa qua TikTok Audit nên MVP chỉ cho phép đăng riêng tư. '
+                        'TikTok có thể mất vài phút để xử lý video sau khi gửi.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _tiktokAllowComment,
+                        onChanged:
+                            _selectedTikTokAccounts.every(
+                              (account) =>
+                                  _tiktokCreatorInfo[account['id']]?['comment_disabled'] !=
+                                  true,
+                            )
+                            ? (value) => setState(() {
+                                _tiktokAllowComment = value ?? false;
+                                _tiktokConsentGiven = false;
+                              })
+                            : null,
+                        title: const Text('Cho phép bình luận'),
+                        controlAffinity: ListTileControlAffinity.leading,
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _tiktokAllowDuet,
+                        onChanged:
+                            _selectedTikTokAccounts.every(
+                              (account) =>
+                                  _tiktokCreatorInfo[account['id']]?['duet_disabled'] !=
+                                  true,
+                            )
+                            ? (value) => setState(() {
+                                _tiktokAllowDuet = value ?? false;
+                                _tiktokConsentGiven = false;
+                              })
+                            : null,
+                        title: const Text('Cho phép Duet'),
+                        controlAffinity: ListTileControlAffinity.leading,
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _tiktokAllowStitch,
+                        onChanged:
+                            _selectedTikTokAccounts.every(
+                              (account) =>
+                                  _tiktokCreatorInfo[account['id']]?['stitch_disabled'] !=
+                                  true,
+                            )
+                            ? (value) => setState(() {
+                                _tiktokAllowStitch = value ?? false;
+                                _tiktokConsentGiven = false;
+                              })
+                            : null,
+                        title: const Text('Cho phép Stitch'),
+                        controlAffinity: ListTileControlAffinity.leading,
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _tiktokDiscloseCommercial,
+                        onChanged: (value) => setState(() {
+                          _tiktokDiscloseCommercial = value;
+                          _tiktokConsentGiven = false;
+                          if (!value) {
+                            _tiktokBrandContent = false;
+                            _tiktokBrandOrganic = false;
+                          }
+                        }),
+                        title: const Text('Nội dung có quảng bá thương mại'),
+                      ),
+                      if (_tiktokDiscloseCommercial) ...[
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _tiktokBrandOrganic,
+                          onChanged: (value) => setState(() {
+                            _tiktokBrandOrganic = value ?? false;
+                            _tiktokConsentGiven = false;
+                          }),
+                          title: const Text('Thương hiệu của bạn'),
+                          subtitle: _tiktokBrandOrganic
+                              ? const Text(
+                                  "Video sẽ được gắn nhãn 'Promotional content'.",
+                                )
+                              : null,
+                          controlAffinity: ListTileControlAffinity.leading,
+                        ),
+                        const CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: false,
+                          onChanged: null,
+                          title: Text('Nội dung có thương hiệu bên thứ ba'),
+                          subtitle: Text(
+                            'Không khả dụng khi đăng riêng tư; TikTok yêu cầu chế độ Công khai/Bạn bè.',
+                          ),
+                          controlAffinity: ListTileControlAffinity.leading,
+                        ),
+                      ],
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _tiktokConsentGiven,
+                        onChanged:
+                            _tiktokPrivacyAvailable &&
+                                _tiktokPrivacyLevel == 'SELF_ONLY'
+                            ? (value) => setState(
+                                () => _tiktokConsentGiven = value ?? false,
+                              )
+                            : null,
+                        title: const Text(
+                          'Tôi đồng ý gửi video và caption lên tài khoản TikTok đã chọn.',
+                        ),
+                        controlAffinity: ListTileControlAffinity.leading,
+                      ),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text('Bằng việc đăng, bạn đồng ý với '),
+                          InkWell(
+                            onTap: () => _openTikTokPolicy(
+                              'https://www.tiktok.com/legal/page/global/music-usage-confirmation/en',
+                            ),
+                            child: const Text(
+                              'Music Usage Confirmation',
+                              style: TextStyle(
+                                color: Colors.blue,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                          if (_tiktokBrandContent) ...[
+                            const Text(' và '),
+                            InkWell(
+                              onTap: () => _openTikTokPolicy(
+                                'https://www.tiktok.com/legal/page/global/bc-policy/en',
+                              ),
+                              child: const Text(
+                                'Branded Content Policy',
+                                style: TextStyle(
+                                  color: Colors.blue,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const Text('.'),
+                        ],
+                      ),
+                    ],
+                  ],
                 ],
               ),
             ),
@@ -383,15 +841,33 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 children: [
                   Text(
                     'Loại bài & Nội dung',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   SegmentedButton<String>(
                     segments: const [
-                      ButtonSegment(value: 'text', icon: Icon(Icons.notes), label: Text('Văn bản')),
-                      ButtonSegment(value: 'image', icon: Icon(Icons.photo_library), label: Text('Ảnh')),
-                      ButtonSegment(value: 'video', icon: Icon(Icons.videocam), label: Text('Video')),
-                      ButtonSegment(value: 'link', icon: Icon(Icons.link), label: Text('Liên kết')),
+                      ButtonSegment(
+                        value: 'text',
+                        icon: Icon(Icons.notes),
+                        label: Text('Văn bản'),
+                      ),
+                      ButtonSegment(
+                        value: 'image',
+                        icon: Icon(Icons.photo_library),
+                        label: Text('Ảnh'),
+                      ),
+                      ButtonSegment(
+                        value: 'video',
+                        icon: Icon(Icons.videocam),
+                        label: Text('Video'),
+                      ),
+                      ButtonSegment(
+                        value: 'link',
+                        icon: Icon(Icons.link),
+                        label: Text('Liên kết'),
+                      ),
                     ],
                     selected: {_mediaType},
                     onSelectionChanged: (sel) {
@@ -426,7 +902,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
                       ActionChip(
                         avatar: const Icon(Icons.auto_awesome, size: 16),
                         label: const Text('Mẫu kêu gọi inbox'),
-                        onPressed: () => _insertTemplate('Inbox ngay để được tư vấn chi tiết!'),
+                        onPressed: () => _insertTemplate(
+                          'Inbox ngay để được tư vấn chi tiết!',
+                        ),
                       ),
                     ],
                   ),
@@ -448,7 +926,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
                         OutlinedButton.icon(
                           onPressed: _pickImages,
                           icon: const Icon(Icons.add_photo_alternate_outlined),
-                          label: Text(_mediaItems.isEmpty ? 'Chọn ảnh' : 'Thêm ảnh'),
+                          label: Text(
+                            _mediaItems.isEmpty ? 'Chọn ảnh' : 'Thêm ảnh',
+                          ),
                         ),
                         if (_mediaItems.isNotEmpty) ...[
                           const SizedBox(width: 10),
@@ -462,7 +942,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
                     OutlinedButton.icon(
                       onPressed: _pickVideo,
                       icon: const Icon(Icons.video_file_outlined),
-                      label: Text(_mediaItems.isEmpty ? 'Chọn video' : 'Đổi video'),
+                      label: Text(
+                        _mediaItems.isEmpty ? 'Chọn video' : 'Đổi video',
+                      ),
                     ),
                   ],
                   if (_mediaItems.isNotEmpty) ...[
@@ -486,46 +968,64 @@ class _ComposerScreenState extends State<ComposerScreen> {
                                 ),
                                 clipBehavior: Clip.antiAlias,
                                 child: item.bytes != null
-                                    ? Image.memory(item.bytes!, fit: BoxFit.cover)
-                                    : (item.uploadedUrl != null && _mediaType == 'image')
-                                        ? Image.network(
-                                            item.uploadedUrl!,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (_, __, ___) => Center(
-                                              child: Text(item.name, textAlign: TextAlign.center),
-                                            ),
-                                          )
-                                        : Center(
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(8),
-                                              child: Column(
-                                                mainAxisAlignment: MainAxisAlignment.center,
-                                                children: [
-                                                  const Icon(Icons.videocam, size: 28),
-                                                  const SizedBox(height: 4),
-                                                  Text(
-                                                    item.name,
-                                                    maxLines: 2,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: const TextStyle(fontSize: 11),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
+                                    ? Image.memory(
+                                        item.bytes!,
+                                        fit: BoxFit.cover,
+                                      )
+                                    : (item.uploadedUrl != null &&
+                                          _mediaType == 'image')
+                                    ? Image.network(
+                                        item.uploadedUrl!,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => Center(
+                                          child: Text(
+                                            item.name,
+                                            textAlign: TextAlign.center,
                                           ),
+                                        ),
+                                      )
+                                    : Center(
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(8),
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              const Icon(
+                                                Icons.videocam,
+                                                size: 28,
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                item.name,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                               ),
                               Positioned(
                                 top: 4,
                                 right: 4,
                                 child: InkWell(
-                                  onTap: () => setState(() => _mediaItems.removeAt(i)),
+                                  onTap: () =>
+                                      setState(() => _mediaItems.removeAt(i)),
                                   child: Container(
                                     padding: const EdgeInsets.all(4),
                                     decoration: const BoxDecoration(
                                       color: Colors.black54,
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.close, size: 14, color: Colors.white),
+                                    child: const Icon(
+                                      Icons.close,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -550,14 +1050,28 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 children: [
                   Text(
                     'Tùy chọn đăng bài',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   SegmentedButton<String>(
                     segments: const [
-                      ButtonSegment(value: 'now', icon: Icon(Icons.send), label: Text('Đăng ngay')),
-                      ButtonSegment(value: 'schedule', icon: Icon(Icons.schedule), label: Text('Hẹn giờ')),
-                      ButtonSegment(value: 'draft', icon: Icon(Icons.drafts), label: Text('Lưu nháp')),
+                      ButtonSegment(
+                        value: 'now',
+                        icon: Icon(Icons.send),
+                        label: Text('Đăng ngay'),
+                      ),
+                      ButtonSegment(
+                        value: 'schedule',
+                        icon: Icon(Icons.schedule),
+                        label: Text('Hẹn giờ'),
+                      ),
+                      ButtonSegment(
+                        value: 'draft',
+                        icon: Icon(Icons.drafts),
+                        label: Text('Lưu nháp'),
+                      ),
                     ],
                     selected: {_publishMode},
                     onSelectionChanged: (sel) {
@@ -585,8 +1099,12 @@ class _ComposerScreenState extends State<ComposerScreen> {
                         ActionChip(
                           label: const Text('Ngày mai 09:00'),
                           onPressed: () {
-                            final tmr = DateTime.now().add(const Duration(days: 1));
-                            _applyQuickSchedule(DateTime(tmr.year, tmr.month, tmr.day, 9, 0));
+                            final tmr = DateTime.now().add(
+                              const Duration(days: 1),
+                            );
+                            _applyQuickSchedule(
+                              DateTime(tmr.year, tmr.month, tmr.day, 9, 0),
+                            );
                           },
                         ),
                         OutlinedButton.icon(
@@ -634,16 +1152,26 @@ class _ComposerScreenState extends State<ComposerScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              selectedNames.isEmpty ? 'Chọn một Trang Facebook' : selectedNames.join(', '),
+                              selectedNames.isEmpty
+                                  ? 'Chọn một Trang Facebook'
+                                  : selectedNames.join(', '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                             Text(
-                              _publishMode == 'schedule' && _scheduledTime != null
+                              _publishMode == 'schedule' &&
+                                      _scheduledTime != null
                                   ? 'Hẹn giờ • ${_formatDateTime(_scheduledTime!)}'
-                                  : (_publishMode == 'draft' ? 'Bản nháp' : 'Vừa xong • Công khai'),
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                  : (_publishMode == 'draft'
+                                        ? 'Bản nháp'
+                                        : 'Vừa xong • Công khai'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                              ),
                             ),
                           ],
                         ),
@@ -661,7 +1189,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
                           : Colors.black87,
                     ),
                   ),
-                  if (_mediaType == 'link' && _linkController.text.trim().isNotEmpty) ...[
+                  if (_mediaType == 'link' &&
+                      _linkController.text.trim().isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.all(10),
@@ -676,7 +1205,10 @@ class _ComposerScreenState extends State<ComposerScreen> {
                           Expanded(
                             child: Text(
                               _linkController.text.trim(),
-                              style: const TextStyle(color: Colors.blue, fontSize: 13),
+                              style: const TextStyle(
+                                color: Colors.blue,
+                                fontSize: 13,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -691,32 +1223,41 @@ class _ComposerScreenState extends State<ComposerScreen> {
           const SizedBox(height: 20),
 
           FilledButton.icon(
-            onPressed: _isSubmitting ? null : _submitPost,
+            onPressed: _isSubmitting || !_canSubmitWithTikTokOptions
+                ? null
+                : _submitPost,
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             icon: _isSubmitting
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
                 : Icon(
                     _publishMode == 'draft'
                         ? Icons.save_outlined
-                        : (_publishMode == 'schedule' ? Icons.schedule_send : Icons.send),
+                        : (_publishMode == 'schedule'
+                              ? Icons.schedule_send
+                              : Icons.send),
                   ),
             label: Text(
               _isSubmitting
                   ? 'Đang gửi...'
                   : _isEditing
-                      ? 'Lưu thay đổi'
-                      : _publishMode == 'draft'
-                          ? 'Lưu nháp'
-                          : _publishMode == 'schedule'
-                              ? 'Lên lịch đăng'
-                              : 'Đăng ngay',
+                  ? 'Lưu thay đổi'
+                  : _publishMode == 'draft'
+                  ? 'Lưu nháp'
+                  : _publishMode == 'schedule'
+                  ? 'Lên lịch đăng'
+                  : 'Đăng ngay',
               style: const TextStyle(fontSize: 16),
             ),
           ),

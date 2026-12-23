@@ -47,19 +47,26 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
 
 
-def create_oauth_state(user_id: Optional[int] = None) -> str:
+def create_oauth_state(user_id: Optional[int] = None, platform: str = "facebook") -> str:
     payload = {
         "sub": str(user_id) if user_id is not None else "anon",
-        "purpose": "fb_oauth",
+        "purpose": f"{platform}_oauth",
         "exp": datetime.datetime.utcnow() + datetime.timedelta(minutes=60),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
 
 
-def verify_oauth_state(state: str) -> bool:
+def verify_oauth_state(
+    state: str,
+    platform: str = "facebook",
+    user_id: Optional[int] = None,
+) -> bool:
     try:
         payload = jwt.decode(state, JWT_SECRET, algorithms=[JWT_ALGO])
-        return payload.get("purpose") == "fb_oauth"
+        return (
+            payload.get("purpose") == f"{platform}_oauth"
+            and (user_id is None or payload.get("sub") == str(user_id))
+        )
     except JWTError:
         return False
 

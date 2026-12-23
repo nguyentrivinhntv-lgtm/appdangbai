@@ -200,7 +200,7 @@ def process_comment_event(
 
         accounts = (
             db.query(models.SocialAccount)
-            .filter_by(fb_page_id=fb_page_id, is_active=True)
+            .filter_by(platform="facebook", fb_page_id=fb_page_id, is_active=True)
             .all()
         )
         if not accounts:
@@ -303,7 +303,7 @@ def process_messenger_event(
 
         accounts = (
             db.query(models.SocialAccount)
-            .filter_by(fb_page_id=fb_page_id, is_active=True)
+            .filter_by(platform="facebook", fb_page_id=fb_page_id, is_active=True)
             .all()
         )
         if not accounts:
@@ -401,7 +401,7 @@ def poll_recent_comments(user_id: Optional[int] = None) -> dict:
     replied_count = 0
     errors = []
     try:
-        q = db.query(models.SocialAccount).filter_by(is_active=True)
+        q = db.query(models.SocialAccount).filter_by(platform="facebook", is_active=True)
         if user_id is not None:
             q = q.filter_by(user_id=user_id)
         accounts = q.all()
@@ -741,7 +741,11 @@ def create_rule(
     if payload.social_account_id is not None:
         acc = (
             db.query(models.SocialAccount)
-            .filter_by(id=payload.social_account_id, user_id=current_user.id)
+            .filter_by(
+                id=payload.social_account_id,
+                user_id=current_user.id,
+                platform="facebook",
+            )
             .first()
         )
         if not acc:
@@ -789,7 +793,11 @@ def update_rule(
     if payload.social_account_id is not None:
         acc = (
             db.query(models.SocialAccount)
-            .filter_by(id=payload.social_account_id, user_id=current_user.id)
+            .filter_by(
+                id=payload.social_account_id,
+                user_id=current_user.id,
+                platform="facebook",
+            )
             .first()
         )
         if not acc:

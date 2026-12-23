@@ -33,6 +33,7 @@ class Token(BaseModel):
 
 class SocialAccountOut(BaseModel):
     id: int
+    platform: str = "facebook"
     fb_page_id: str
     page_name: Optional[str] = None
     is_active: bool
@@ -53,6 +54,14 @@ class PostCreate(BaseModel):
     media_paths: List[str] = Field(default_factory=list)
     link_url: Optional[str] = None
     scheduled_at: Optional[datetime.datetime] = None
+    tiktok_consent: bool = False
+    tiktok_privacy_level: Optional[Literal["SELF_ONLY"]] = None
+    tiktok_allow_comment: bool = False
+    tiktok_allow_duet: bool = False
+    tiktok_allow_stitch: bool = False
+    tiktok_disclose_commercial: bool = False
+    tiktok_brand_content: bool = False
+    tiktok_brand_organic: bool = False
     is_draft: bool = False
     target_account_ids: List[int] = Field(default_factory=list)
 
@@ -84,6 +93,14 @@ class PostUpdate(BaseModel):
     media_paths: Optional[List[str]] = None
     link_url: Optional[str] = None
     scheduled_at: Optional[datetime.datetime] = None
+    tiktok_consent: Optional[bool] = None
+    tiktok_privacy_level: Optional[Literal["SELF_ONLY"]] = None
+    tiktok_allow_comment: Optional[bool] = None
+    tiktok_allow_duet: Optional[bool] = None
+    tiktok_allow_stitch: Optional[bool] = None
+    tiktok_disclose_commercial: Optional[bool] = None
+    tiktok_brand_content: Optional[bool] = None
+    tiktok_brand_organic: Optional[bool] = None
     is_draft: Optional[bool] = None
     target_account_ids: Optional[List[int]] = None
 
@@ -98,6 +115,7 @@ class PostTargetOut(BaseModel):
     social_account_id: int
     fb_page_id: Optional[str] = None
     page_name: Optional[str] = None
+    platform: str = "facebook"
     fb_post_id: Optional[str] = None
     status: str
     error_message: Optional[str] = None
@@ -115,6 +133,14 @@ class PostOut(BaseModel):
     media_paths: List[str] = Field(default_factory=list)
     link_url: Optional[str] = None
     scheduled_at: Optional[datetime.datetime] = None
+    tiktok_consent: bool = False
+    tiktok_privacy_level: Optional[str] = None
+    tiktok_allow_comment: bool = False
+    tiktok_allow_duet: bool = False
+    tiktok_allow_stitch: bool = False
+    tiktok_disclose_commercial: bool = False
+    tiktok_brand_content: bool = False
+    tiktok_brand_organic: bool = False
     status: str
     created_at: Optional[datetime.datetime] = None
     updated_at: Optional[datetime.datetime] = None
@@ -136,6 +162,14 @@ class PostOut(BaseModel):
                 "media_paths": media_urls,
                 "link_url": getattr(data, "link_url", None),
                 "scheduled_at": data.scheduled_at,
+                "tiktok_consent": getattr(data, "tiktok_consent", False),
+                "tiktok_privacy_level": getattr(data, "tiktok_privacy_level", None),
+                "tiktok_allow_comment": getattr(data, "tiktok_allow_comment", False),
+                "tiktok_allow_duet": getattr(data, "tiktok_allow_duet", False),
+                "tiktok_allow_stitch": getattr(data, "tiktok_allow_stitch", False),
+                "tiktok_disclose_commercial": getattr(data, "tiktok_disclose_commercial", False),
+                "tiktok_brand_content": getattr(data, "tiktok_brand_content", False),
+                "tiktok_brand_organic": getattr(data, "tiktok_brand_organic", False),
                 "status": data.status.value if hasattr(data.status, "value") else data.status,
                 "created_at": data.created_at,
                 "updated_at": getattr(data, "updated_at", None),

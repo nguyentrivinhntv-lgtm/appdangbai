@@ -3,6 +3,7 @@ import sys
 import io
 import tempfile
 import datetime
+import struct
 import unittest
 from unittest.mock import patch
 
@@ -18,12 +19,15 @@ os.environ["ENABLE_EMBEDDED_SCHEDULER"] = "false"
 os.environ["FB_APP_ID"] = "test_app_id"
 os.environ["FB_APP_SECRET"] = "test_app_secret"
 os.environ["FB_REDIRECT_URI"] = "http://localhost:3000/auth.html"
+os.environ["TIKTOK_CLIENT_KEY"] = "test_tiktok_client_key"
+os.environ["TIKTOK_CLIENT_SECRET"] = "test_tiktok_client_secret"
+os.environ["TIKTOK_REDIRECT_URI"] = "https://localhost:3000/auth.html"
 
 from fastapi import BackgroundTasks, HTTPException, UploadFile  # noqa: E402
 from fastapi.security import OAuth2PasswordRequestForm  # noqa: E402
 from main import app, health  # noqa: E402
 from app.database import SessionLocal, ensure_schema  # noqa: E402
-from app import models, schemas, security, tasks, facebook_service  # noqa: E402
+from app import models, schemas, security, tasks, facebook_service, tiktok_service  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
 from app.routers import posts as posts_router  # noqa: E402
 from app.routers import chatbot as chatbot_router  # noqa: E402
@@ -67,6 +71,23 @@ class TestFBAutoPosterBackend(unittest.TestCase):
         self.db.refresh(acc)
         return acc
 
+    def _seed_tiktok_account(self, user: models.User, account_id: str, name: str) -> models.SocialAccount:
+        account = models.SocialAccount(
+            user_id=user.id,
+            platform="tiktok",
+            fb_page_id=account_id,
+            page_name=name,
+            encrypted_page_token=security.encrypt_token(f"access_{account_id}"),
+            encrypted_refresh_token=security.encrypt_token(f"refresh_{account_id}"),
+            token_expires_at=datetime.datetime.utcnow() + datetime.timedelta(hours=1),
+            refresh_token_expires_at=datetime.datetime.utcnow() + datetime.timedelta(days=30),
+            is_active=True,
+        )
+        self.db.add(account)
+        self.db.commit()
+        self.db.refresh(account)
+        return account
+
     def _run_bg(self, bg: BackgroundTasks):
         for task in bg.tasks:
             task.func(*task.args, **task.kwargs)
@@ -75,6 +96,9 @@ class TestFBAutoPosterBackend(unittest.TestCase):
         paths = {r.path for r in app.routes}
         self.assertIn("/health", paths)
         self.assertIn("/auth/me", paths)
+        self.assertIn("/auth/tiktok/login-url", paths)
+        self.assertIn("/auth/tiktok/callback", paths)
+        self.assertIn("/auth/accounts", paths)
         self.assertIn("/auth/facebook/pages/{account_id}", paths)
         self.assertIn("/posts/stats", paths)
         self.assertIn("/posts/{post_id}/retry", paths)
@@ -120,6 +144,243 @@ class TestFBAutoPosterBackend(unittest.TestCase):
         self.assertFalse(updated.is_active)
         self.assertEqual(len(auth_router.list_pages(include_inactive=False, db=self.db, current_user=user)), 0)
         self.assertEqual(len(auth_router.list_pages(include_inactive=True, db=self.db, current_user=user)), 1)
+
+    def test_tiktok_oauth_state_token_storage_and_account_listing(self):
+        user, _ = self._create_user_and_token("tiktok-oauth@example.com")
+        other_user, _ = self._create_user_and_token("tiktok-other@example.com")
+        login = auth_router.tiktok_login_url(
+            redirect_uri="https://localhost:3000/auth.html",
+            current_user=user,
+        )
+        self.assertIn("client_key=test_tiktok_client_key", login["url"])
+        self.assertIn("video.publish", login["url"])
+        self.assertTrue(
+            security.verify_oauth_state(
+                login["state"], platform="tiktok", user_id=user.id
+            )
+        )
+        self.assertFalse(
+            security.verify_oauth_state(
+                login["state"], platform="tiktok", user_id=other_user.id
+            )
+        )
+
+        token_data = {
+            "open_id": "tt_open_id",
+            "access_token": "tt_access_token",
+            "refresh_token": "tt_refresh_token",
+            "expires_in": 7200,
+            "refresh_expires_in": 15552000,
+            "scope": "user.info.basic,video.publish",
+        }
+        with patch.object(tiktok_service, "exchange_code_for_tokens", return_value=token_data), \
+             patch.object(tiktok_service, "get_user_info", return_value={
+                 "open_id": "tt_open_id",
+                 "display_name": "TikTok Shop",
+             }):
+            connected = auth_router.tiktok_callback(
+                code="fake_tiktok_code",
+                state=login["state"],
+                redirect_uri=login["redirect_uri"],
+                db=self.db,
+                current_user=user,
+            )
+
+        account = self.db.query(models.SocialAccount).filter_by(
+            user_id=user.id, platform="tiktok", fb_page_id="tt_open_id"
+        ).one()
+        self.assertEqual(account.page_name, "TikTok Shop")
+        self.assertEqual(security.decrypt_token(account.encrypted_page_token), "tt_access_token")
+        self.assertEqual(security.decrypt_token(account.encrypted_refresh_token), "tt_refresh_token")
+        self.assertEqual(connected["account"]["platform"], "tiktok")
+        self.assertEqual(
+            len(auth_router.list_accounts(include_inactive=False, db=self.db, current_user=user)),
+            1,
+        )
+        self.assertEqual(
+            auth_router.list_pages(include_inactive=False, db=self.db, current_user=user),
+            [],
+        )
+
+    def test_tiktok_post_validation_and_async_publish_status(self):
+        user, _ = self._create_user_and_token("tiktok-publisher@example.com")
+        account = self._seed_tiktok_account(user, "tt_publish_id", "TikTok Creator")
+
+        with self.assertRaises(HTTPException) as no_video:
+            posts_router.create_post(
+                payload=schemas.PostCreate(
+                    caption="Caption",
+                    target_account_ids=[account.id],
+                    tiktok_consent=True,
+                ),
+                background_tasks=BackgroundTasks(),
+                db=self.db,
+                current_user=user,
+            )
+        self.assertEqual(no_video.exception.status_code, 400)
+
+        with self.assertRaises(HTTPException) as no_consent:
+            posts_router.create_post(
+                payload=schemas.PostCreate(
+                    caption="Caption",
+                    media_type="video",
+                    media_path="https://example.test/video.mp4",
+                    media_paths=["https://example.test/video.mp4"],
+                    tiktok_privacy_level="SELF_ONLY",
+                    target_account_ids=[account.id],
+                ),
+                background_tasks=BackgroundTasks(),
+                db=self.db,
+                current_user=user,
+            )
+        self.assertEqual(no_consent.exception.status_code, 400)
+
+        upload = posts_router.upload_media(
+            file=UploadFile(filename="clip.mp4", file=io.BytesIO(b"video bytes")),
+            current_user=user,
+        )
+        background = BackgroundTasks()
+        with patch.object(tiktok_service, "get_valid_access_token", return_value="access"), \
+             patch.object(tiktok_service, "get_creator_info", return_value={
+                 "privacy_level_options": ["SELF_ONLY"],
+             }), \
+             patch.object(tiktok_service, "publish_video", return_value="publish_123"), \
+             patch.object(tiktok_service, "get_publish_status", return_value={
+                 "status": "PROCESSING_UPLOAD",
+             }):
+            post = posts_router.create_post(
+                payload=schemas.PostCreate(
+                    caption="TikTok caption",
+                    media_type="video",
+                    media_path=upload["media_url"],
+                    media_paths=[upload["media_url"]],
+                    tiktok_consent=True,
+                    tiktok_privacy_level="SELF_ONLY",
+                    target_account_ids=[account.id],
+                ),
+                background_tasks=background,
+                db=self.db,
+                current_user=user,
+            )
+            self._run_bg(background)
+
+        self.db.expire_all()
+        pending = posts_router.get_post(post_id=post.id, db=self.db, current_user=user)
+        self.assertEqual(pending.status.value, "publishing")
+        self.assertEqual(pending.targets[0].fb_post_id, "publish_123")
+        self.assertEqual(pending.targets[0].platform, "tiktok")
+
+        with patch.object(tiktok_service, "get_valid_access_token", return_value="access"), \
+             patch.object(tiktok_service, "get_publish_status", return_value={
+                 "status": "PUBLISH_COMPLETE",
+             }):
+            tasks.poll_pending_tiktok_posts()
+
+        self.db.expire_all()
+        published = posts_router.get_post(post_id=post.id, db=self.db, current_user=user)
+        self.assertEqual(published.status.value, "published")
+        self.assertTrue(published.tiktok_consent)
+
+    def test_tiktok_publish_actions_revalidate_consent_after_content_edits(self):
+        user, _ = self._create_user_and_token("tiktok-consent@example.com")
+        account = self._seed_tiktok_account(user, "tt_consent_id", "TikTok Creator")
+        draft = posts_router.create_post(
+            payload=schemas.PostCreate(
+                caption="Original caption",
+                target_account_ids=[account.id],
+                tiktok_consent=True,
+                tiktok_privacy_level="SELF_ONLY",
+                is_draft=True,
+            ),
+            background_tasks=BackgroundTasks(),
+            db=self.db,
+            current_user=user,
+        )
+        edited = posts_router.update_post(
+            post_id=draft.id,
+            payload=schemas.PostUpdate(caption="Edited caption", is_draft=True),
+            background_tasks=BackgroundTasks(),
+            db=self.db,
+            current_user=user,
+        )
+        self.assertFalse(edited.tiktok_consent)
+
+        with self.assertRaises(HTTPException) as publish_error:
+            posts_router.publish_now(
+                post_id=draft.id,
+                background_tasks=BackgroundTasks(),
+                db=self.db,
+                current_user=user,
+            )
+        self.assertEqual(publish_error.exception.status_code, 400)
+
+        edited.status = models.PostStatus.failed
+        edited.targets[0].status = models.PostStatus.failed
+        self.db.commit()
+        with self.assertRaises(HTTPException) as retry_error:
+            posts_router.retry_post(
+                post_id=draft.id,
+                background_tasks=BackgroundTasks(),
+                db=self.db,
+                current_user=user,
+            )
+        self.assertEqual(retry_error.exception.status_code, 400)
+
+    def test_tiktok_video_upload_checks_creator_limit_and_applies_post_options(self):
+        os.makedirs(posts_router.MEDIA_DIR, exist_ok=True)
+        mvhd_data = (
+            b"\x00\x00\x00\x00"
+            + struct.pack(">II", 0, 0)
+            + struct.pack(">II", 1000, 5000)
+        )
+        mvhd = struct.pack(">I4s", len(mvhd_data) + 8, b"mvhd") + mvhd_data
+        moov = struct.pack(">I4s", len(mvhd) + 8, b"moov") + mvhd
+        media_bytes = struct.pack(">I4s", 12, b"ftyp") + b"isom" + moov
+
+        fd, path = tempfile.mkstemp(suffix=".mp4", dir=posts_router.MEDIA_DIR)
+        try:
+            with os.fdopen(fd, "wb") as video:
+                video.write(media_bytes)
+            self.assertEqual(tiktok_service._mp4_duration_seconds(path), 5.0)
+
+            upload_response = type("UploadResponse", (), {"status_code": 201})()
+            with patch.object(tiktok_service, "_post_json", return_value={
+                "data": {
+                    "publish_id": "publish_video",
+                    "upload_url": "https://upload.example.test/video",
+                },
+            }) as post_json, patch.object(
+                tiktok_service.httpx, "put", return_value=upload_response
+            ) as put:
+                publish_id = tiktok_service.publish_video(
+                    access_token="access",
+                    video_url=f"http://localhost:8000/media/{os.path.basename(path)}",
+                    caption="Caption",
+                    creator_info={
+                        "privacy_level_options": ["SELF_ONLY"],
+                        "max_video_post_duration_sec": 60,
+                    },
+                    privacy_level="SELF_ONLY",
+                    allow_comment=True,
+                    allow_duet=False,
+                    allow_stitch=True,
+                    brand_content=False,
+                    brand_organic=True,
+                )
+
+            self.assertEqual(publish_id, "publish_video")
+            post_payload = post_json.call_args.args[2]
+            self.assertEqual(post_payload["post_info"]["privacy_level"], "SELF_ONLY")
+            self.assertFalse(post_payload["post_info"]["disable_comment"])
+            self.assertTrue(post_payload["post_info"]["disable_duet"])
+            self.assertFalse(post_payload["post_info"]["disable_stitch"])
+            self.assertTrue(post_payload["post_info"]["brand_organic_toggle"])
+            self.assertEqual(
+                put.call_args.kwargs["headers"]["Content-Range"],
+                f"bytes 0-{len(media_bytes) - 1}/{len(media_bytes)}",
+            )
+        finally:
+            os.remove(path)
 
     def test_upload_validation_multi_page_partial_retry_and_local_binary_resolution(self):
         user, _ = self._create_user_and_token("publisher@example.com")

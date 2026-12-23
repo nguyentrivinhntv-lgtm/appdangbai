@@ -37,16 +37,19 @@ class User(Base):
 
 
 class SocialAccount(Base):
-    """One connected Facebook Page belonging to a user."""
+    """One connected social account belonging to a user."""
     __tablename__ = "social_accounts"
 
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    platform = Column(String(20), nullable=False, default="facebook")
     fb_page_id = Column(String(64), nullable=False)
     page_name = Column(String(255))
-    # Fernet-encrypted long-lived page access token
+    # Fernet-encrypted access token (Facebook Page or TikTok user).
     encrypted_page_token = Column(Text, nullable=False)
-    token_expires_at = Column(DateTime, nullable=True)  # page tokens usually don't expire
+    encrypted_refresh_token = Column(Text, nullable=True)
+    token_expires_at = Column(DateTime, nullable=True)
+    refresh_token_expires_at = Column(DateTime, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
@@ -65,6 +68,14 @@ class Post(Base):
     media_paths = Column(Text, nullable=True)         # JSON list of media URLs/paths
     link_url = Column(String(1000), nullable=True)    # optional link URL
     scheduled_at = Column(DateTime, nullable=True)    # UTC naive; null = post immediately (unless draft)
+    tiktok_consent = Column(Boolean, default=False, nullable=False)
+    tiktok_privacy_level = Column(String(32), nullable=True)
+    tiktok_allow_comment = Column(Boolean, default=False, nullable=False)
+    tiktok_allow_duet = Column(Boolean, default=False, nullable=False)
+    tiktok_allow_stitch = Column(Boolean, default=False, nullable=False)
+    tiktok_disclose_commercial = Column(Boolean, default=False, nullable=False)
+    tiktok_brand_content = Column(Boolean, default=False, nullable=False)
+    tiktok_brand_organic = Column(Boolean, default=False, nullable=False)
     status = Column(Enum(PostStatus, native_enum=False, length=20), default=PostStatus.draft)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
@@ -85,7 +96,7 @@ class Post(Base):
 
 
 class PostTarget(Base):
-    """Join between a Post and a Page it should be published to, with per-page result."""
+    """Join between a Post and a social account it should be published to."""
     __tablename__ = "post_targets"
 
     id = Column(Integer, primary_key=True)
@@ -106,6 +117,10 @@ class PostTarget(Base):
     @property
     def page_name(self) -> str | None:
         return self.account.page_name if self.account else None
+
+    @property
+    def platform(self) -> str:
+        return self.account.platform if self.account else "facebook"
 
 
 class AutoReplyRule(Base):

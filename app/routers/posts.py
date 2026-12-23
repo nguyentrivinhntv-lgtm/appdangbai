@@ -37,6 +37,48 @@ def _resolve_media_fields(media_path: Optional[str], media_paths: list[str]) -> 
     return primary, serialized
 
 
+def _validate_tiktok_post(
+    accounts: list[models.SocialAccount],
+    media_type: str,
+    media_paths: list[str],
+    consent: bool,
+    is_draft: bool,
+    privacy_level: Optional[str],
+    disclose_commercial: bool,
+    brand_content: bool,
+    brand_organic: bool,
+) -> None:
+    if is_draft or not any(account.platform == "tiktok" for account in accounts):
+        return
+    if not consent:
+        raise HTTPException(400, "Please confirm consent before scheduling or posting to TikTok.")
+    if media_type != "video" or len(media_paths) != 1:
+        raise HTTPException(400, "TikTok publishing requires exactly one video.")
+    if privacy_level != "SELF_ONLY":
+        raise HTTPException(400, "Choose TikTok's private (Only you) privacy setting.")
+    if disclose_commercial and not (brand_content or brand_organic):
+        raise HTTPException(400, "Choose what kind of commercial content the video promotes.")
+    if brand_content:
+        raise HTTPException(400, "Branded content cannot be posted with the private-only MVP.")
+    if not disclose_commercial and (brand_content or brand_organic):
+        raise HTTPException(400, "Enable commercial content disclosure before selecting a brand.")
+
+
+def _validate_post_for_tiktok_publish(post: models.Post) -> None:
+    media_type = post.media_type.value if hasattr(post.media_type, "value") else post.media_type
+    _validate_tiktok_post(
+        [target.account for target in post.targets if target.account],
+        media_type,
+        post.media_urls,
+        post.tiktok_consent,
+        False,
+        post.tiktok_privacy_level,
+        post.tiktok_disclose_commercial,
+        post.tiktok_brand_content,
+        post.tiktok_brand_organic,
+    )
+
+
 @router.post("/upload-media")
 def upload_media(
     file: UploadFile = File(...),
@@ -99,7 +141,7 @@ def post_stats(
 
     active_pages = (
         db.query(models.SocialAccount)
-        .filter_by(user_id=current_user.id, is_active=True)
+        .filter_by(user_id=current_user.id, platform="facebook", is_active=True)
         .count()
     )
     return schemas.PostStatsOut(
@@ -135,6 +177,20 @@ def create_post(
         if len(accounts) != len(unique_ids):
             raise HTTPException(400, "One or more target accounts are invalid")
 
+    primary_media, serialized_media = _resolve_media_fields(payload.media_path, payload.media_paths)
+    media_urls = json.loads(serialized_media) if serialized_media else []
+    _validate_tiktok_post(
+        accounts,
+        payload.media_type,
+        media_urls,
+        payload.tiktok_consent,
+        payload.is_draft,
+        payload.tiktok_privacy_level,
+        payload.tiktok_disclose_commercial,
+        payload.tiktok_brand_content,
+        payload.tiktok_brand_organic,
+    )
+
     if payload.is_draft:
         status_value = models.PostStatus.draft
         target_status = models.PostStatus.draft
@@ -145,7 +201,6 @@ def create_post(
         status_value = models.PostStatus.publishing
         target_status = models.PostStatus.publishing
 
-    primary_media, serialized_media = _resolve_media_fields(payload.media_path, payload.media_paths)
     post = models.Post(
         user_id=current_user.id,
         caption=payload.caption,
@@ -154,6 +209,14 @@ def create_post(
         media_paths=serialized_media,
         link_url=payload.link_url,
         scheduled_at=None if payload.is_draft else payload.scheduled_at,
+        tiktok_consent=payload.tiktok_consent,
+        tiktok_privacy_level=payload.tiktok_privacy_level,
+        tiktok_allow_comment=payload.tiktok_allow_comment,
+        tiktok_allow_duet=payload.tiktok_allow_duet,
+        tiktok_allow_stitch=payload.tiktok_allow_stitch,
+        tiktok_disclose_commercial=payload.tiktok_disclose_commercial,
+        tiktok_brand_content=payload.tiktok_brand_content,
+        tiktok_brand_organic=payload.tiktok_brand_organic,
         status=status_value,
     )
     db.add(post)
@@ -258,6 +321,87 @@ def update_post(
             )
         db.flush()
 
+    effective_accounts = (
+        accounts if payload.target_account_ids is not None
+        else [target.account for target in post.targets if target.account]
+    )
+    effective_media_type = payload.media_type or post.media_type
+    if hasattr(effective_media_type, "value"):
+        effective_media_type = effective_media_type.value
+    effective_media_paths = (
+        payload.media_paths
+        if payload.media_paths is not None
+        else post.media_urls
+    )
+    if payload.media_path and payload.media_path not in effective_media_paths:
+        effective_media_paths = [payload.media_path, *effective_media_paths]
+    effective_consent = (
+        payload.tiktok_consent
+        if payload.tiktok_consent is not None
+        else (
+            False
+            if any(
+                getattr(payload, field) is not None
+                for field in (
+                    "caption",
+                    "media_type",
+                    "media_path",
+                    "media_paths",
+                    "target_account_ids",
+                    "tiktok_privacy_level",
+                    "tiktok_allow_comment",
+                    "tiktok_allow_duet",
+                    "tiktok_allow_stitch",
+                    "tiktok_disclose_commercial",
+                    "tiktok_brand_content",
+                    "tiktok_brand_organic",
+                )
+            )
+            else post.tiktok_consent
+        )
+    )
+    effective_tiktok_fields = {
+        field: getattr(post, field) if getattr(payload, field) is None else getattr(payload, field)
+        for field in (
+            "tiktok_privacy_level",
+            "tiktok_allow_comment",
+            "tiktok_allow_duet",
+            "tiktok_allow_stitch",
+            "tiktok_disclose_commercial",
+            "tiktok_brand_content",
+            "tiktok_brand_organic",
+        )
+    }
+    is_draft = payload.is_draft is True
+    _validate_tiktok_post(
+        effective_accounts,
+        effective_media_type,
+        [path for path in effective_media_paths if path],
+        effective_consent,
+        is_draft,
+        effective_tiktok_fields["tiktok_privacy_level"],
+        effective_tiktok_fields["tiktok_disclose_commercial"],
+        effective_tiktok_fields["tiktok_brand_content"],
+        effective_tiktok_fields["tiktok_brand_organic"],
+    )
+
+    if payload.tiktok_consent is not None:
+        post.tiktok_consent = payload.tiktok_consent
+    elif effective_consent is False:
+        post.tiktok_consent = False
+    for field in (
+        "tiktok_privacy_level",
+        "tiktok_allow_comment",
+        "tiktok_allow_duet",
+        "tiktok_allow_stitch",
+        "tiktok_disclose_commercial",
+        "tiktok_brand_content",
+        "tiktok_brand_organic",
+    ):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(post, field, value)
+
     if payload.is_draft is True:
         post.status = models.PostStatus.draft
         post.scheduled_at = None
@@ -301,6 +445,7 @@ def publish_now(
     if not post.targets:
         raise HTTPException(400, "Post has no target Pages")
 
+    _validate_post_for_tiktok_publish(post)
     post.scheduled_at = None
     post.status = models.PostStatus.publishing
     for t in post.targets:
@@ -332,6 +477,7 @@ def retry_post(
     if not failed_targets:
         raise HTTPException(400, "No failed targets to retry")
 
+    _validate_post_for_tiktok_publish(post)
     post.status = models.PostStatus.publishing
     for t in failed_targets:
         t.status = models.PostStatus.publishing
@@ -360,6 +506,14 @@ def duplicate_post(
         media_paths=orig.media_paths,
         link_url=orig.link_url,
         scheduled_at=None,
+        tiktok_consent=False,
+        tiktok_privacy_level=orig.tiktok_privacy_level,
+        tiktok_allow_comment=orig.tiktok_allow_comment,
+        tiktok_allow_duet=orig.tiktok_allow_duet,
+        tiktok_allow_stitch=orig.tiktok_allow_stitch,
+        tiktok_disclose_commercial=orig.tiktok_disclose_commercial,
+        tiktok_brand_content=orig.tiktok_brand_content,
+        tiktok_brand_organic=orig.tiktok_brand_organic,
         status=models.PostStatus.draft,
     )
     db.add(clone)
@@ -387,7 +541,7 @@ def get_post_engagement(
 
     results = []
     for t in post.targets:
-        if not t.fb_post_id or not t.account:
+        if not t.fb_post_id or not t.account or t.account.platform != "facebook":
             continue
         try:
             token = security.decrypt_token(t.account.encrypted_page_token)

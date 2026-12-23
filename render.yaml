@@ -17,6 +17,14 @@ services:
         sync: false
       - key: FB_REDIRECT_URI
         sync: false
+      - key: TIKTOK_CLIENT_KEY
+        sync: false
+      - key: TIKTOK_CLIENT_SECRET
+        sync: false
+      - key: TIKTOK_REDIRECT_URI
+        sync: false
+      - key: TIKTOK_SCOPES
+        value: user.info.basic,video.publish
       - key: MEDIA_BASE_URL
         sync: false
       - key: FRONTEND_ORIGIN

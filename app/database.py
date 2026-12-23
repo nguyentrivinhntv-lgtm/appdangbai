@@ -47,6 +47,44 @@ def ensure_schema():
             for stmt in migrations:
                 conn.execute(text(stmt))
 
+    if "social_accounts" in inspector.get_table_names():
+        account_cols = {col["name"] for col in inspector.get_columns("social_accounts")}
+        account_migrations = []
+        if "platform" not in account_cols:
+            account_migrations.append(
+                "ALTER TABLE social_accounts ADD COLUMN platform VARCHAR(20) NOT NULL DEFAULT 'facebook'"
+            )
+        if "encrypted_refresh_token" not in account_cols:
+            account_migrations.append("ALTER TABLE social_accounts ADD COLUMN encrypted_refresh_token TEXT")
+        if "refresh_token_expires_at" not in account_cols:
+            account_migrations.append(f"ALTER TABLE social_accounts ADD COLUMN refresh_token_expires_at {dt_type}")
+        if account_migrations:
+            with engine.begin() as conn:
+                for stmt in account_migrations:
+                    conn.execute(text(stmt))
+
+    post_cols = {col["name"] for col in inspect(engine).get_columns("posts")}
+    post_migrations = []
+    for column, column_type, default in [
+        ("tiktok_consent", "BOOLEAN", "FALSE"),
+        ("tiktok_privacy_level", "VARCHAR(32)", None),
+        ("tiktok_allow_comment", "BOOLEAN", "FALSE"),
+        ("tiktok_allow_duet", "BOOLEAN", "FALSE"),
+        ("tiktok_allow_stitch", "BOOLEAN", "FALSE"),
+        ("tiktok_disclose_commercial", "BOOLEAN", "FALSE"),
+        ("tiktok_brand_content", "BOOLEAN", "FALSE"),
+        ("tiktok_brand_organic", "BOOLEAN", "FALSE"),
+    ]:
+        if column not in post_cols:
+            default_sql = f" NOT NULL DEFAULT {default}" if default else ""
+            post_migrations.append(
+                f"ALTER TABLE posts ADD COLUMN {column} {column_type}{default_sql}"
+            )
+    if post_migrations:
+        with engine.begin() as conn:
+            for stmt in post_migrations:
+                conn.execute(text(stmt))
+
     if "auto_reply_rules" in inspector.get_table_names():
         rule_cols = {col["name"] for col in inspector.get_columns("auto_reply_rules")}
         rule_migrations = []

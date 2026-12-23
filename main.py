@@ -10,7 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.database import ensure_schema
 from app.routers import auth, posts, chatbot
 from app.routers.chatbot import poll_recent_comments
-from app.tasks import claim_due_posts, dispatch_post_publish, _is_redis_available
+from app.tasks import (
+    claim_due_posts,
+    dispatch_post_publish,
+    poll_pending_tiktok_posts,
+    _is_redis_available,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +37,7 @@ async def _embedded_scheduler_loop(stop_event: asyncio.Event):
                     dispatch_post_publish(post_id)
             if os.getenv("ENABLE_COMMENT_POLLING", "true").lower() == "true":
                 await asyncio.to_thread(poll_recent_comments)
+            await asyncio.to_thread(poll_pending_tiktok_posts)
         except Exception:
             logger.exception("Embedded scheduler sweep error")
 
