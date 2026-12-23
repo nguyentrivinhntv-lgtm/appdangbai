@@ -148,3 +148,89 @@ def generate_chatbot_reply(
         raise
     except Exception as e:
         raise AIServiceError(f"Không gọi được API AI: {e}")
+
+
+def generate_text(
+    provider: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    api_base_url: Optional[str] = None,
+) -> str:
+    provider_norm = (provider or "gemini").lower()
+    if provider_norm != "ollama" and (not api_key or not api_key.strip()):
+        raise AIServiceError("Chưa cấu hình API Key AI.")
+
+    default_base, default_model = PROVIDER_DEFAULTS.get(
+        provider_norm,
+        ("https://api.openai.com/v1", "gpt-4o-mini"),
+    )
+    model_name = (
+        model or ("gemini-2.5-flash" if provider_norm == "gemini" else default_model)
+    ).strip()
+
+    try:
+        if provider_norm == "gemini":
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model_name}:generateContent"
+            )
+            response = httpx.post(
+                url,
+                params={"key": api_key.strip()},
+                json={
+                    "system_instruction": {"parts": [{"text": system_prompt}]},
+                    "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                    "generationConfig": {"temperature": 0.7},
+                },
+                timeout=30,
+            )
+            data = response.json()
+            if response.status_code >= 400 or "error" in data:
+                err = data.get("error", {})
+                msg = err.get("message", response.text[:200]) if isinstance(err, dict) else str(err)
+                raise AIServiceError(f"Gemini error ({response.status_code}): {msg}")
+            candidates = data.get("candidates") or []
+            if not candidates:
+                raise AIServiceError("Gemini không trả về phản hồi.")
+            parts = ((candidates[0].get("content") or {}).get("parts") or [])
+            text = "".join(part.get("text", "") for part in parts).strip()
+            if not text:
+                raise AIServiceError("Gemini không trả về nội dung.")
+            return text
+
+        base = (api_base_url or default_base).rstrip("/")
+        url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+        headers = {"Content-Type": "application/json"}
+        if api_key and api_key.strip():
+            headers["Authorization"] = f"Bearer {api_key.strip()}"
+        response = httpx.post(
+            url,
+            headers=headers,
+            json={
+                "model": model_name,
+                "temperature": 0.7,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            },
+            timeout=30,
+        )
+        data = response.json()
+        if response.status_code >= 400 or "error" in data:
+            err = data.get("error", {})
+            msg = err.get("message", response.text[:200]) if isinstance(err, dict) else str(err)
+            raise AIServiceError(f"AI API error ({response.status_code}): {msg}")
+        choices = data.get("choices") or []
+        if not choices:
+            raise AIServiceError("AI API không trả về phản hồi.")
+        text = ((choices[0].get("message") or {}).get("content") or "").strip()
+        if not text:
+            raise AIServiceError("AI API không trả về nội dung.")
+        return text
+    except AIServiceError:
+        raise
+    except Exception as exc:
+        raise AIServiceError(f"Không gọi được API AI: {exc}")

@@ -304,6 +304,12 @@ class ChatbotAITestRequest(BaseModel):
     profile_id: Optional[int] = None
 
 
+class TikTokAIContentRequest(BaseModel):
+    idea: str = Field(min_length=1, max_length=5000)
+    mode: Literal["caption", "script", "shorten"] = "caption"
+    profile_id: Optional[int] = None
+
+
 class ChatbotAIProfileCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     provider: str = "gemini"

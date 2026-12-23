@@ -603,6 +603,132 @@ def test_ai_reply(
     raise HTTPException(400, "Bạn chưa thêm AI Key / Model nào đang bật.")
 
 
+@router.post("/tiktok-ai-content")
+def generate_tiktok_ai_content(
+    payload: schemas.TikTokAIContentRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    system_prompt = (
+        "Bạn là chuyên gia content TikTok Việt Nam. Viết bằng tiếng Việt tự nhiên, "
+        "ngắn gọn, đúng trend nhưng không bịa đặt thông tin. "
+        "Tuyệt đối không dùng từ ngữ gây hiểu lầm thương mại hoặc tuyên bố chưa được xác nhận."
+    )
+    if payload.mode == "caption":
+        task_prompt = (
+            "Dựa trên ý tưởng sau, viết một caption TikTok:\n"
+            "- Có hook mạnh ở câu đầu\n"
+            "- Nội dung dễ đọc, tự nhiên\n"
+            "- Kết thúc bằng CTA ngắn\n"
+            "- Thêm 3-8 hashtag phù hợp\n"
+            "- Giữ dưới 2200 ký tự\n\n"
+            f"Ý tưởng: {payload.idea.strip()}"
+        )
+    elif payload.mode == "script":
+        task_prompt = (
+            "Viết kịch bản video TikTok 15-60 giây cho ý tưởng sau:\n"
+            "1) Hook 3 giây đầu\n"
+            "2) Nội dung chính tách rõ từng cảnh\n"
+            "3) CTA cuối\n"
+            "Ghi thời lượng gợi ý và hướng quay/gợi ý hình ảnh cho từng phần.\n\n"
+            f"Ý tưởng: {payload.idea.strip()}"
+        )
+    else:
+        task_prompt = (
+            "Rút gọn nội dung Facebook sau thành một caption TikTok ngắn gọn:\n"
+            "- Giữ ý chính\n"
+            "- Hook câu đầu\n"
+            "- CTA ngắn\n"
+            "- Thêm 3-8 hashtag phù hợp\n\n"
+            f"Nội dung gốc: {payload.idea.strip()}"
+        )
+
+    if payload.profile_id is not None:
+        prof = (
+            db.query(models.ChatbotAIProfile)
+            .filter_by(id=payload.profile_id, user_id=current_user.id)
+            .first()
+        )
+        if not prof:
+            raise HTTPException(404, "Không tìm thấy cấu hình AI model.")
+        if prof.provider.lower() != "ollama" and not prof.encrypted_api_key:
+            raise HTTPException(400, "Model này chưa có API Key.")
+        try:
+            api_key = security.decrypt_token(prof.encrypted_api_key) if prof.encrypted_api_key else ""
+            text = ai_service.generate_text(
+                provider=prof.provider,
+                api_key=api_key,
+                model=prof.model,
+                system_prompt=system_prompt,
+                user_prompt=task_prompt,
+                api_base_url=prof.api_base_url,
+            )
+            return {
+                "ok": True,
+                "content": text,
+                "profile_name": prof.name,
+                "provider": prof.provider,
+                "model": prof.model,
+            }
+        except ai_service.AIServiceError as exc:
+            raise HTTPException(400, str(exc))
+
+    profiles = (
+        db.query(models.ChatbotAIProfile)
+        .filter_by(user_id=current_user.id, is_active=True)
+        .order_by(models.ChatbotAIProfile.priority.asc(), models.ChatbotAIProfile.id.asc())
+        .all()
+    )
+    errors = []
+    for prof in profiles:
+        if prof.provider.lower() != "ollama" and not prof.encrypted_api_key:
+            continue
+        try:
+            api_key = security.decrypt_token(prof.encrypted_api_key) if prof.encrypted_api_key else ""
+            text = ai_service.generate_text(
+                provider=prof.provider,
+                api_key=api_key,
+                model=prof.model,
+                system_prompt=system_prompt,
+                user_prompt=task_prompt,
+                api_base_url=prof.api_base_url,
+            )
+            return {
+                "ok": True,
+                "content": text,
+                "profile_name": prof.name,
+                "provider": prof.provider,
+                "model": prof.model,
+            }
+        except ai_service.AIServiceError as exc:
+            errors.append(f"{prof.name}: {exc}")
+
+    settings = _get_ai_settings(db, current_user.id)
+    if settings and settings.encrypted_api_key:
+        try:
+            api_key = security.decrypt_token(settings.encrypted_api_key)
+            text = ai_service.generate_text(
+                provider=settings.provider,
+                api_key=api_key,
+                model=settings.model,
+                system_prompt=system_prompt,
+                user_prompt=task_prompt,
+                api_base_url=settings.api_base_url,
+            )
+            return {
+                "ok": True,
+                "content": text,
+                "provider": settings.provider,
+                "model": settings.model,
+            }
+        except ai_service.AIServiceError as exc:
+            errors.append(str(exc))
+
+    if errors:
+        raise HTTPException(400, "; ".join(errors))
+    raise HTTPException(400, "Bạn chưa thêm AI Key / Model nào đang bật.")
+
+
 @router.get("/ai-profiles", response_model=list[schemas.ChatbotAIProfileOut])
 def list_ai_profiles(
     db: Session = Depends(get_db),

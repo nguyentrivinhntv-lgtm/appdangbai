@@ -555,6 +555,22 @@ class ApiService {
     return Map<String, dynamic>.from(res.data);
   }
 
+  Future<Map<String, dynamic>> generateTikTokAIContent({
+    required String idea,
+    required String mode,
+    int? profileId,
+  }) async {
+    final res = await dio.post(
+      '/chatbot/tiktok-ai-content',
+      data: {
+        'idea': idea,
+        'mode': mode,
+        if (profileId != null) 'profile_id': profileId,
+      },
+    );
+    return Map<String, dynamic>.from(res.data);
+  }
+
   Future<List<Map<String, dynamic>>> getChatbotAIProfiles() async {
     final res = await dio.get('/chatbot/ai-profiles');
     return List<Map<String, dynamic>>.from(

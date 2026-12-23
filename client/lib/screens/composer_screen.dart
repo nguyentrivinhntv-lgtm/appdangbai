@@ -52,6 +52,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
 
   bool _isLoadingPages = true;
   bool _isSubmitting = false;
+  bool _isGeneratingTikTokAI = false;
 
   bool get _isEditing => widget.existingPost != null;
 
@@ -294,6 +295,139 @@ class _ComposerScreenState extends State<ComposerScreen> {
     _captionController.selection = TextSelection.collapsed(
       offset: updated.length,
     );
+  }
+
+  Future<void> _openTikTokAIHelper() async {
+    final ideaController = TextEditingController(
+      text: _captionController.text.trim(),
+    );
+    String mode = 'caption';
+    bool replaceContent = false;
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('AI nội dung TikTok'),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'caption',
+                            label: Text('Caption'),
+                          ),
+                          ButtonSegment(
+                            value: 'script',
+                            label: Text('Kịch bản'),
+                          ),
+                          ButtonSegment(
+                            value: 'shorten',
+                            label: Text('Rút gọn'),
+                          ),
+                        ],
+                        selected: {mode},
+                        onSelectionChanged: (values) {
+                          setDialogState(() => mode = values.first);
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: ideaController,
+                        minLines: 4,
+                        maxLines: 8,
+                        decoration: InputDecoration(
+                          labelText: mode == 'script'
+                              ? 'Tên sản phẩm, ý tưởng hoặc thông tin video'
+                              : mode == 'shorten'
+                              ? 'Nội dung Facebook cần rút gọn'
+                              : 'Ý tưởng caption',
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: replaceContent,
+                        onChanged: (value) {
+                          setDialogState(() => replaceContent = value ?? false);
+                        },
+                        title: const Text('Thay nội dung hiện có'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Hủy'),
+                ),
+                FilledButton.icon(
+                  onPressed: ideaController.text.trim().isEmpty
+                      ? null
+                      : () async {
+                          Navigator.pop(dialogContext, {
+                            'idea': ideaController.text.trim(),
+                            'mode': mode,
+                            'replace': replaceContent,
+                          });
+                        },
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('Tạo nội dung'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    ideaController.dispose();
+    if (result == null || !mounted) return;
+
+    setState(() => _isGeneratingTikTokAI = true);
+    try {
+      final response = await ApiService().generateTikTokAIContent(
+        idea: result['idea'] as String,
+        mode: result['mode'] as String,
+      );
+      final content = response['content']?.toString().trim() ?? '';
+      if (content.isEmpty) throw Exception('AI không trả về nội dung.');
+      if (!mounted) return;
+      setState(() {
+        if (result['replace'] == true ||
+            _captionController.text.trim().isEmpty) {
+          _captionController.text = content;
+        } else {
+          _insertTemplate('\n\n$content');
+        }
+        _captionController.selection = TextSelection.collapsed(
+          offset: _captionController.text.length,
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Đã tạo nội dung bằng ${response['provider'] ?? 'AI'}.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(ApiService.formatError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _isGeneratingTikTokAI = false);
+    }
   }
 
   Future<void> _submitPost() async {
@@ -894,6 +1028,21 @@ class _ComposerScreenState extends State<ComposerScreen> {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
+                      ActionChip(
+                        avatar: _isGeneratingTikTokAI
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.auto_awesome, size: 16),
+                        label: const Text('AI TikTok'),
+                        onPressed: _isGeneratingTikTokAI
+                            ? null
+                            : _openTikTokAIHelper,
+                      ),
                       ActionChip(
                         avatar: const Icon(Icons.tag, size: 16),
                         label: const Text('#khuyenmai'),

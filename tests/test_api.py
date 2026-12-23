@@ -98,6 +98,7 @@ class TestFBAutoPosterBackend(unittest.TestCase):
         self.assertIn("/auth/me", paths)
         self.assertIn("/auth/tiktok/login-url", paths)
         self.assertIn("/auth/tiktok/callback", paths)
+        self.assertIn("/chatbot/tiktok-ai-content", paths)
         self.assertIn("/auth/accounts", paths)
         self.assertIn("/auth/facebook/pages/{account_id}", paths)
         self.assertIn("/posts/stats", paths)
@@ -699,6 +700,40 @@ class TestFBAutoPosterBackend(unittest.TestCase):
         self.assertEqual(called, ["gemini", "groq"])
         self.assertEqual(res["profile_name"], "Groq dự phòng")
         self.assertEqual(res["provider"], "groq")
+
+    def test_tiktok_ai_content_caption_script_and_profile_fallback(self):
+        user, _ = self._create_user_and_token("tiktok-ai@example.com")
+        profile = chatbot_router.create_ai_profile(
+            payload=schemas.ChatbotAIProfileCreate(
+                name="TikTok AI",
+                provider="gemini",
+                model="gemini-2.5-flash",
+                api_key="AIzaTikTokKey1234",
+                priority=1,
+            ),
+            db=self.db,
+            current_user=user,
+        )
+
+        with patch(
+            "app.ai_service.generate_text",
+            return_value="Hook mở đầu!\nNội dung ngắn gọn.\nMua ngay nhé! #TikTokShop",
+        ) as generate:
+            result = chatbot_router.generate_tiktok_ai_content(
+                payload=schemas.TikTokAIContentRequest(
+                    idea="Ra mắt áo thun mới",
+                    mode="caption",
+                    profile_id=profile.id,
+                ),
+                db=self.db,
+                current_user=user,
+            )
+
+        self.assertTrue(result["ok"])
+        self.assertIn("Hook mở đầu", result["content"])
+        self.assertEqual(result["profile_name"], "TikTok AI")
+        call_kwargs = generate.call_args.kwargs
+        self.assertIn("caption TikTok", call_kwargs["user_prompt"])
 
 
 if __name__ == "__main__":
