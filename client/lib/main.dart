@@ -15,7 +15,7 @@ class FBAutoPosterApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF1877F2),
+      seedColor: const Color(0xFF4F46E5),
       brightness: Brightness.light,
     );
 
@@ -25,25 +25,36 @@ class FBAutoPosterApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: colorScheme,
-        scaffoldBackgroundColor: const Color(0xFFF4F6FA),
+        scaffoldBackgroundColor: const Color(0xFFF7F8FC),
+        textTheme: ThemeData.light().textTheme.apply(
+          fontFamily: null,
+          bodyColor: const Color(0xFF172033),
+          displayColor: const Color(0xFF111827),
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFFF7F8FC),
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          centerTitle: false,
+        ),
         cardTheme: CardThemeData(
           elevation: 0,
           color: Colors.white,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: Colors.grey.shade200),
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFE8EBF2)),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.grey.shade50,
+          fillColor: const Color(0xFFF9FAFC),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey.shade300),
+            borderSide: const BorderSide(color: Color(0xFFE2E6EF)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: Colors.grey.shade300),
+            borderSide: const BorderSide(color: Color(0xFFE2E6EF)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
@@ -111,7 +122,9 @@ class _AuthCheckerState extends State<AuthChecker> {
     } catch (_) {
       // Keep user on login only if token was cleared by 401 interceptor;
       // if backend is temporarily offline, still allow entering HomeScreen so user can adjust server URL.
-      final stillHasToken = (await SharedPreferences.getInstance()).getString('jwt_token') != null;
+      final stillHasToken =
+          (await SharedPreferences.getInstance()).getString('jwt_token') !=
+          null;
       if (mounted) {
         setState(() {
           _isAuthenticated = stillHasToken;
@@ -124,9 +137,7 @@ class _AuthCheckerState extends State<AuthChecker> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return _isAuthenticated ? const HomeScreen() : const LoginRegisterScreen();
   }
