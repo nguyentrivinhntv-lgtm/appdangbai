@@ -1,23 +1,29 @@
 {
-    "name": "fb_autopost_client",
-    "short_name": "fb_autopost_client",
-    "start_url": ".",
+    "id": "/",
+    "name": "ĐăngBài Studio",
+    "short_name": "ĐăngBài",
+    "start_url": "/",
+    "scope": "/",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "display_override": ["standalone", "minimal-ui"],
+    "background_color": "#F6F5F2",
+    "theme_color": "#141413",
+    "lang": "vi",
+    "description": "Quản lý, hẹn giờ đăng bài đa nền tảng Facebook & TikTok và chatbot AI tự động.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
             "src": "icons/Icon-192.png",
             "sizes": "192x192",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
             "src": "icons/Icon-512.png",
             "sizes": "512x512",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
             "src": "icons/Icon-maskable-192.png",

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../main.dart';
 import '../services/api_service.dart';
+import '../services/pwa_helper.dart';
 import 'chatbot_screen.dart';
 import 'composer_screen.dart';
 import 'facebook_connect_screen.dart';
@@ -16,6 +17,28 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
   int _refreshSeed = 0;
+  bool _canInstallPwa = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncInstallState();
+    PwaHelper.listenStateChange(_syncInstallState);
+  }
+
+  void _syncInstallState() {
+    final available = PwaHelper.canInstall && !PwaHelper.isStandalone;
+    if (mounted && available != _canInstallPwa) {
+      setState(() => _canInstallPwa = available);
+    } else {
+      _canInstallPwa = available;
+    }
+  }
+
+  Future<void> _installPwa() async {
+    await PwaHelper.promptInstall();
+    _syncInstallState();
+  }
 
   void _goToTab(int index, {bool refresh = false}) {
     setState(() {
@@ -73,6 +96,8 @@ class _HomeScreenState extends State<HomeScreen> {
               items: _navItems,
               onSelect: (i) => setState(() => _selectedIndex = i),
               onQuickCompose: () => _goToTab(1),
+              canInstallPwa: _canInstallPwa,
+              onInstallPwa: _installPwa,
             ),
           Expanded(
             child: Column(
@@ -103,6 +128,26 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       const Spacer(),
+                      if (!isWide && _canInstallPwa) ...[
+                        OutlinedButton.icon(
+                          onPressed: _installPwa,
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            side: const BorderSide(color: AppColors.ink),
+                            backgroundColor: AppColors.ink,
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(Icons.download_rounded, size: 15),
+                          label: const Text(
+                            'Cài app',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       OutlinedButton.icon(
                         onPressed: () => setState(() => _refreshSeed++),
                         style: OutlinedButton.styleFrom(
@@ -215,12 +260,16 @@ class _DesktopSidebar extends StatelessWidget {
   final List<(IconData, IconData, String)> items;
   final ValueChanged<int> onSelect;
   final VoidCallback onQuickCompose;
+  final bool canInstallPwa;
+  final VoidCallback onInstallPwa;
 
   const _DesktopSidebar({
     required this.selectedIndex,
     required this.items,
     required this.onSelect,
     required this.onQuickCompose,
+    required this.canInstallPwa,
+    required this.onInstallPwa,
   });
 
   @override
@@ -341,6 +390,25 @@ class _DesktopSidebar extends StatelessWidget {
             );
           }),
           const Spacer(),
+          if (canInstallPwa) ...[
+            OutlinedButton.icon(
+              onPressed: onInstallPwa,
+              style: OutlinedButton.styleFrom(
+                backgroundColor: AppColors.surface,
+                side: const BorderSide(color: AppColors.borderStrong),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: const Icon(Icons.download_rounded, size: 16),
+              label: const Text(
+                'Cài ứng dụng',
+                style: TextStyle(fontSize: 12.5),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           const Divider(),
           const SizedBox(height: 10),
           const Padding(
