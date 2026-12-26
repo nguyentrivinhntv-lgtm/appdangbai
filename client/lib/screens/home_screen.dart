@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../main.dart';
 import '../services/api_service.dart';
 import 'chatbot_screen.dart';
 import 'composer_screen.dart';
@@ -22,6 +23,14 @@ class _HomeScreenState extends State<HomeScreen> {
       if (refresh) _refreshSeed++;
     });
   }
+
+  static const _navItems = [
+    (Icons.grid_view_outlined, Icons.grid_view_rounded, 'Tổng quan'),
+    (Icons.edit_outlined, Icons.edit, 'Soạn bài'),
+    (Icons.article_outlined, Icons.article, 'Bài viết'),
+    (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chatbot'),
+    (Icons.tune_outlined, Icons.tune, 'Trang & Cài đặt'),
+  ];
 
   static const _titles = [
     'Tổng quan',
@@ -55,141 +64,294 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8FC),
-      appBar: AppBar(
-        title: Text(
-          _titles[_selectedIndex],
-          style: const TextStyle(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.3,
-          ),
-        ),
-        scrolledUnderElevation: 0,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: IconButton(
-              tooltip: 'Làm mới',
-              style: IconButton.styleFrom(
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: Color(0xFFE8EBF2)),
-              ),
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: () => setState(() => _refreshSeed++),
-            ),
-          ),
-        ],
-      ),
+      backgroundColor: AppColors.canvas,
       body: Row(
         children: [
           if (isWide)
-            Container(
-              width: 112,
-              margin: const EdgeInsets.fromLTRB(12, 8, 4, 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFFE8EBF2)),
-              ),
-              child: NavigationRail(
-                backgroundColor: Colors.transparent,
-                selectedIndex: _selectedIndex,
-                onDestinationSelected: (i) =>
-                    setState(() => _selectedIndex = i),
-                labelType: NavigationRailLabelType.all,
-                indicatorColor: const Color(0xFFEDEEFF),
-                useIndicator: true,
-                selectedLabelTextStyle: const TextStyle(
-                  color: Color(0xFF4F46E5),
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                ),
-                unselectedLabelTextStyle: const TextStyle(
-                  color: Color(0xFF7A8499),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 12,
-                ),
-                destinations: const [
-                  NavigationRailDestination(
-                    icon: Icon(Icons.dashboard_outlined),
-                    selectedIcon: Icon(
-                      Icons.dashboard_rounded,
-                      color: Color(0xFF4F46E5),
-                    ),
-                    label: Text('Tổng quan'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.edit_outlined),
-                    selectedIcon: Icon(
-                      Icons.edit_square,
-                      color: Color(0xFF4F46E5),
-                    ),
-                    label: Text('Soạn bài'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.article_outlined),
-                    selectedIcon: Icon(Icons.article, color: Color(0xFF4F46E5)),
-                    label: Text('Bài viết'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.smart_toy_outlined),
-                    selectedIcon: Icon(
-                      Icons.smart_toy,
-                      color: Color(0xFF4F46E5),
-                    ),
-                    label: Text('Chatbot'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.flag_outlined),
-                    selectedIcon: Icon(Icons.flag, color: Color(0xFF4F46E5)),
-                    label: Text('Trang'),
-                  ),
-                ],
-              ),
+            _DesktopSidebar(
+              selectedIndex: _selectedIndex,
+              items: _navItems,
+              onSelect: (i) => setState(() => _selectedIndex = i),
+              onQuickCompose: () => _goToTab(1),
             ),
           Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: pages[_selectedIndex],
-              ),
+            child: Column(
+              children: [
+                // Crisp minimal top header bar
+                Container(
+                  height: 58,
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  decoration: const BoxDecoration(
+                    color: AppColors.canvas,
+                    border: Border(
+                      bottom: BorderSide(color: AppColors.border),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      if (!isWide) ...[
+                        const _BrandMark(size: 26),
+                        const SizedBox(width: 10),
+                      ],
+                      Text(
+                        _titles[_selectedIndex],
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const Spacer(),
+                      OutlinedButton.icon(
+                        onPressed: () => setState(() => _refreshSeed++),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          side: const BorderSide(color: AppColors.border),
+                          backgroundColor: AppColors.surface,
+                        ),
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: const Text(
+                          'Làm mới',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 980),
+                      child: pages[_selectedIndex],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
       bottomNavigationBar: isWide
           ? null
-          : NavigationBar(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  selectedIcon: Icon(Icons.dashboard),
-                  label: 'Tổng quan',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.edit_square),
-                  selectedIcon: Icon(Icons.edit_note),
-                  label: 'Soạn bài',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.article_outlined),
-                  selectedIcon: Icon(Icons.article),
-                  label: 'Bài viết',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.smart_toy_outlined),
-                  selectedIcon: Icon(Icons.smart_toy),
-                  label: 'Chatbot',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.flag_outlined),
-                  selectedIcon: Icon(Icons.flag),
-                  label: 'Trang',
+          : Container(
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              child: NavigationBar(
+                backgroundColor: AppColors.surface,
+                surfaceTintColor: Colors.transparent,
+                indicatorColor: const Color(0xFFEAE8E2),
+                height: 64,
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: (i) =>
+                    setState(() => _selectedIndex = i),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.grid_view_outlined),
+                    selectedIcon: Icon(Icons.grid_view_rounded),
+                    label: 'Tổng quan',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.edit_outlined),
+                    selectedIcon: Icon(Icons.edit),
+                    label: 'Soạn bài',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.article_outlined),
+                    selectedIcon: Icon(Icons.article),
+                    label: 'Bài viết',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.chat_bubble_outline_rounded),
+                    selectedIcon: Icon(Icons.chat_bubble_rounded),
+                    label: 'Chatbot',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.tune_outlined),
+                    selectedIcon: Icon(Icons.tune),
+                    label: 'Trang',
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _BrandMark extends StatelessWidget {
+  final double size;
+  const _BrandMark({this.size = 28});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppColors.ink,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        'Đ',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.56,
+          fontWeight: FontWeight.w800,
+          height: 1,
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopSidebar extends StatelessWidget {
+  final int selectedIndex;
+  final List<(IconData, IconData, String)> items;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onQuickCompose;
+
+  const _DesktopSidebar({
+    required this.selectedIndex,
+    required this.items,
+    required this.onSelect,
+    required this.onQuickCompose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 224,
+      decoration: const BoxDecoration(
+        color: AppColors.sidebar,
+        border: Border(right: BorderSide(color: Color(0xFFE0DDD5))),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              children: [
+                const _BrandMark(size: 28),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ĐăngBài',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      Text(
+                        'Facebook & TikTok',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: onQuickCompose,
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            icon: const Icon(Icons.add, size: 17),
+            label: const Text('Tạo bài mới'),
+          ),
+          const SizedBox(height: 18),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Text(
+              'KHÔNG GIAN LÀM VIỆC',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.7,
+                color: AppColors.inkMuted,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          ...List.generate(items.length, (i) {
+            final (icon, activeIcon, label) = items[i];
+            final active = selectedIndex == i;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => onSelect(i),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: active ? AppColors.surface : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                    border: active
+                        ? Border.all(color: AppColors.border)
+                        : Border.all(color: Colors.transparent),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        active ? activeIcon : icon,
+                        size: 18,
+                        color: active
+                            ? AppColors.ink
+                            : AppColors.inkSecondary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight:
+                              active ? FontWeight.w600 : FontWeight.w500,
+                          color: active
+                              ? AppColors.ink
+                              : AppColors.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+          const Spacer(),
+          const Divider(),
+          const SizedBox(height: 10),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              'ĐăngBài Studio v2',
+              style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -236,7 +398,7 @@ class _DashboardTabState extends State<_DashboardTab> {
       setState(() {
         _stats = results[0] as Map<String, dynamic>;
         _scheduled = (results[1] as List<Map<String, dynamic>>)
-            .take(5)
+            .take(6)
             .toList();
       });
     } catch (e) {
@@ -249,7 +411,13 @@ class _DashboardTabState extends State<_DashboardTab> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: SizedBox(
+          width: 24,
+          height: 24,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
     }
     if (_error != null) {
       return Center(
@@ -258,10 +426,14 @@ class _DashboardTabState extends State<_DashboardTab> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.cloud_off, size: 48, color: Colors.grey),
+              const Icon(Icons.cloud_off_outlined, size: 36, color: AppColors.inkMuted),
               const SizedBox(height: 12),
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.inkSecondary),
+              ),
+              const SizedBox(height: 14),
               FilledButton(onPressed: _load, child: const Text('Thử lại')),
             ],
           ),
@@ -270,235 +442,362 @@ class _DashboardTabState extends State<_DashboardTab> {
     }
 
     final stats = _stats ?? {};
-    final theme = Theme.of(context);
     final needAttention = (stats['failed'] ?? 0) + (stats['partial'] ?? 0);
 
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        padding: const EdgeInsets.fromLTRB(28, 28, 28, 36),
         children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF4F46E5), Color(0xFF6D5DFB)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(22),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF4F46E5).withValues(alpha: 0.18),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Chào mừng trở lại',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.78),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Sẵn sàng đăng nội dung mới?',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                FilledButton.icon(
-                  onPressed: widget.onNewPost,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF4F46E5),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
-                    ),
-                  ),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Tạo bài viết'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final cardWidth = constraints.maxWidth >= 760
-                  ? (constraints.maxWidth - 36) / 4
-                  : (constraints.maxWidth - 12) / 2;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  _StatCard(
-                    label: 'Trang đang hoạt động',
-                    value: '${stats['active_pages'] ?? 0}',
-                    icon: Icons.flag,
-                    color: const Color(0xFF4F46E5),
-                    width: cardWidth,
-                    onTap: widget.onManagePages,
-                  ),
-                  _StatCard(
-                    label: 'Đã đăng',
-                    value: '${stats['published'] ?? 0}',
-                    icon: Icons.check_circle,
-                    color: Colors.green.shade700,
-                    width: cardWidth,
-                    onTap: widget.onViewPosts,
-                  ),
-                  _StatCard(
-                    label: 'Đã hẹn giờ',
-                    value: '${stats['scheduled'] ?? 0}',
-                    icon: Icons.schedule,
-                    color: Colors.orange.shade700,
-                    width: cardWidth,
-                    onTap: widget.onViewPosts,
-                  ),
-                  _StatCard(
-                    label: 'Bản nháp',
-                    value: '${stats['draft'] ?? 0}',
-                    icon: Icons.drafts,
-                    color: Colors.blueGrey,
-                    width: cardWidth,
-                    onTap: widget.onViewPosts,
-                  ),
-                  if (needAttention > 0)
-                    _StatCard(
-                      label: 'Cần kiểm tra',
-                      value: '$needAttention',
-                      icon: Icons.warning_amber_rounded,
-                      color: Colors.red.shade700,
-                      width: cardWidth,
-                      onTap: widget.onViewPosts,
-                    ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 20),
+          // Clean editorial greeting row (no giant purple gradient box)
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                'Bài viết sắp đăng',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tình hình đăng bài hôm nay',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Theo dõi lịch đăng, trạng thái các kênh Facebook và TikTok tại một nơi.',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              const SizedBox(width: 16),
+              FilledButton.icon(
+                onPressed: widget.onNewPost,
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('Soạn bài mới'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          // Unified metric strip with subtle hairline dividers
+          Card(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final metrics = [
+                  ('Kênh đang bật', '${stats['active_pages'] ?? 0}', AppColors.accent, widget.onManagePages),
+                  ('Đã đăng', '${stats['published'] ?? 0}', AppColors.success, widget.onViewPosts),
+                  ('Đang hẹn giờ', '${stats['scheduled'] ?? 0}', AppColors.warning, widget.onViewPosts),
+                  ('Bản nháp', '${stats['draft'] ?? 0}', AppColors.inkMuted, widget.onViewPosts),
+                ];
+
+                if (constraints.maxWidth < 580) {
+                  return Wrap(
+                    children: metrics.map((m) {
+                      return SizedBox(
+                        width: constraints.maxWidth / 2,
+                        child: _MetricCell(
+                          label: m.$1,
+                          value: m.$2,
+                          dotColor: m.$3,
+                          onTap: m.$4,
+                        ),
+                      );
+                    }).toList(),
+                  );
+                }
+
+                return IntrinsicHeight(
+                  child: Row(
+                    children: List.generate(metrics.length * 2 - 1, (idx) {
+                      if (idx.isOdd) {
+                        return const VerticalDivider(width: 1);
+                      }
+                      final m = metrics[idx ~/ 2];
+                      return Expanded(
+                        child: _MetricCell(
+                          label: m.$1,
+                          value: m.$2,
+                          dotColor: m.$3,
+                          onTap: m.$4,
+                        ),
+                      );
+                    }),
+                  ),
+                );
+              },
+            ),
+          ),
+
+          if (needAttention > 0) ...[
+            const SizedBox(height: 12),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: widget.onViewPosts,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.error_outline,
+                      size: 18,
+                      color: AppColors.danger,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Có $needAttention bài đăng cần kiểm tra lại (lỗi hoặc đăng một phần).',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Xem ngay →',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.danger,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 28),
+
+          // Scheduled posts table card
+          Row(
+            children: [
+              const Text(
+                'Lịch đăng sắp tới',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAE8E2),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  '${_scheduled.length}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+              ),
+              const Spacer(),
               TextButton(
                 onPressed: widget.onViewPosts,
                 child: const Text('Xem tất cả'),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          if (_scheduled.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(
-                  child: Text('Chưa có bài viết nào được hẹn giờ.'),
-                ),
-              ),
-            )
-          else
-            ..._scheduled.map((p) {
-              final raw = p['scheduled_at']?.toString() ?? '';
-              final dt = DateTime.tryParse(
-                raw.endsWith('Z') ? raw : '${raw}Z',
-              )?.toLocal();
-              return Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  leading: const Icon(Icons.schedule, color: Colors.blue),
-                  title: Text(
-                    p['caption']?.toString().trim().isNotEmpty == true
-                        ? p['caption'].toString()
-                        : '(Bài viết kèm media)',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+          const SizedBox(height: 10),
+          Card(
+            child: _scheduled.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 38,
+                    ),
+                    child: Column(
+                      children: [
+                        const Icon(
+                          Icons.event_note_outlined,
+                          size: 28,
+                          color: AppColors.inkMuted,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Chưa có bài viết nào được hẹn giờ',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Tạo bài viết mới và chọn thời gian đăng tự động.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.inkMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        OutlinedButton(
+                          onPressed: widget.onNewPost,
+                          child: const Text('Lên lịch bài đầu tiên'),
+                        ),
+                      ],
+                    ),
+                  )
+                : Column(
+                    children: List.generate(_scheduled.length * 2 - 1, (idx) {
+                      if (idx.isOdd) return const Divider(height: 1);
+                      final p = _scheduled[idx ~/ 2];
+                      final raw = p['scheduled_at']?.toString() ?? '';
+                      final dt = DateTime.tryParse(
+                        raw.endsWith('Z') ? raw : '${raw}Z',
+                      )?.toLocal();
+                      final timeLabel = dt != null
+                          ? '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} · ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
+                          : '—';
+                      final targetCount = (p['targets'] as List?)?.length ?? 0;
+
+                      return InkWell(
+                        onTap: widget.onViewPosts,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.warning,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Text(
+                                  p['caption']?.toString().trim().isNotEmpty == true
+                                      ? p['caption'].toString().replaceAll('\n', ' ')
+                                      : '(Bài viết kèm media)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Text(
+                                timeLabel,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.inkSecondary,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceMuted,
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: Text(
+                                  '$targetCount kênh',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.inkSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
                   ),
-                  subtitle: Text(
-                    dt != null
-                        ? '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
-                        : '',
-                  ),
-                  trailing: Text(
-                    '${(p['targets'] as List?)?.length ?? 0} Trang',
-                  ),
-                ),
-              );
-            }),
+          ),
         ],
       ),
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
+class _MetricCell extends StatelessWidget {
   final String label;
   final String value;
-  final IconData icon;
-  final Color color;
-  final double width;
+  final Color dotColor;
   final VoidCallback onTap;
 
-  const _StatCard({
+  const _MetricCell({
     required this.label,
     required this.value,
-    required this.icon,
-    required this.color,
-    required this.width,
+    required this.dotColor,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      child: Card(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Icon(icon, color: color, size: 24),
-                const SizedBox(height: 10),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(width: 8),
                 Text(
                   label,
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.inkSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 10),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.8,
+                color: AppColors.ink,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
         ),
       ),
     );

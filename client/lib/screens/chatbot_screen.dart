@@ -987,9 +987,9 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.purple.shade50,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.purple.shade100),
+                        color: const Color(0xFFF6F5F2),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFE4E1DA)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1002,7 +1002,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: Colors.purple.shade800,
+                                  color: const Color(0xFF57554F),
                                 ),
                               ),
                             ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../main.dart';
 import '../services/api_service.dart';
 import 'home_screen.dart';
 
@@ -38,7 +39,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
           controller: controller,
           decoration: const InputDecoration(
             labelText: 'URL máy chủ backend',
-            hintText: 'http://localhost:8000',
+            hintText: 'https://appdangbai.onrender.com',
           ),
         ),
         actions: [
@@ -98,20 +99,14 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.of(context).size.width >= 900;
+
     final formCard = Container(
-      width: 440,
+      width: 400,
       padding: const EdgeInsets.all(32),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFE8EBF2)),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF172033).withValues(alpha: 0.06),
-            blurRadius: 32,
-            offset: const Offset(0, 12),
-          ),
-        ],
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
       ),
       child: Form(
         key: _formKey,
@@ -119,39 +114,72 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(
-              Icons.campaign_rounded,
-              size: 48,
-              color: Theme.of(context).colorScheme.primary,
+            Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: AppColors.ink,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'Đ',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Text(
+                  'ĐăngBài',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 24),
             Text(
-              'FB Auto-Poster',
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+              _isLogin ? 'Đăng nhập' : 'Tạo tài khoản',
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+                letterSpacing: -0.4,
+              ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Text(
               _isLogin
-                  ? 'Đăng nhập để quản lý & hẹn giờ đăng bài lên Trang Facebook'
-                  : 'Tạo tài khoản mới để bắt đầu',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade600),
+                  ? 'Quản lý lịch đăng bài Facebook và TikTok của bạn.'
+                  : 'Tạo tài khoản mới để bắt đầu quản lý kênh.',
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppColors.inkSecondary,
+              ),
             ),
             const SizedBox(height: 24),
             if (_errorMessage != null) ...[
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(11),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.red.shade200),
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFECACA)),
                 ),
                 child: Text(
                   _errorMessage!,
-                  style: TextStyle(color: Colors.red.shade800, fontSize: 13),
+                  style: const TextStyle(
+                    color: AppColors.danger,
+                    fontSize: 12.5,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -160,7 +188,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
               controller: _emailController,
               decoration: const InputDecoration(
                 labelText: 'Email',
-                prefixIcon: Icon(Icons.email_outlined),
+                hintText: 'ten@shopcuaban.com',
               ),
               keyboardType: TextInputType.emailAddress,
               validator: (val) {
@@ -173,18 +201,19 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
                 return null;
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             TextFormField(
               controller: _passwordController,
               obscureText: _obscurePassword,
               decoration: InputDecoration(
                 labelText: 'Mật khẩu',
-                prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
                   icon: Icon(
                     _obscurePassword
                         ? Icons.visibility_outlined
                         : Icons.visibility_off_outlined,
+                    size: 19,
+                    color: AppColors.inkMuted,
                   ),
                   onPressed: () =>
                       setState(() => _obscurePassword = !_obscurePassword),
@@ -198,28 +227,22 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
               },
               onFieldSubmitted: (_) => _submit(),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 22),
             FilledButton(
               onPressed: _isLoading ? null : _submit,
               style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
               child: _isLoading
                   ? const SizedBox(
-                      height: 20,
-                      width: 20,
+                      height: 18,
+                      width: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         color: Colors.white,
                       ),
                     )
-                  : Text(
-                      _isLogin ? 'Đăng nhập' : 'Tạo tài khoản',
-                      style: const TextStyle(fontSize: 16),
-                    ),
+                  : Text(_isLogin ? 'Đăng nhập' : 'Tạo tài khoản'),
             ),
             const SizedBox(height: 12),
             TextButton(
@@ -231,7 +254,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
                     }),
               child: Text(
                 _isLogin
-                    ? 'Chưa có tài khoản? Đăng ký ngay'
+                    ? 'Chưa có tài khoản? Đăng ký'
                     : 'Đã có tài khoản? Đăng nhập',
               ),
             ),
@@ -241,66 +264,81 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
     );
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8FC),
+      backgroundColor: AppColors.canvas,
       body: Stack(
         children: [
-          if (isWide)
-            Positioned.fill(
-              right: MediaQuery.of(context).size.width * 0.52,
-              child: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Color(0xFF312E81),
-                      Color(0xFF4F46E5),
-                      Color(0xFF6D5DFB),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+          Row(
+            children: [
+              if (isWide)
+                Expanded(
+                  flex: 5,
+                  child: Container(
+                    color: AppColors.ink,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 56,
+                      vertical: 48,
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'ĐăngBài Studio',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Mọi lịch đăng bài\ntrong một bảng duy nhất.',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 36,
+                                height: 1.18,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -1.1,
+                              ),
+                            ),
+                            SizedBox(height: 28),
+                            _FeatureLine(
+                              text: 'Đăng & hẹn giờ chéo Facebook Pages và TikTok',
+                            ),
+                            SizedBox(height: 12),
+                            _FeatureLine(
+                              text: 'Trả lời bình luận theo từ khóa & Messenger tự động',
+                            ),
+                            SizedBox(height: 12),
+                            _FeatureLine(
+                              text: 'Theo dõi trạng thái đăng & số liệu tương tác rõ ràng',
+                            ),
+                          ],
+                        ),
+                        Text(
+                          'Tối giản · Nhanh · Dễ kiểm soát',
+                          style: TextStyle(
+                            color: Colors.white38,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                padding: const EdgeInsets.all(56),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.campaign_rounded, color: Colors.white, size: 64),
-                    SizedBox(height: 28),
-                    Text(
-                      'Kết nối. Đăng bài.\nTăng trưởng.',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 42,
-                        height: 1.12,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -1.5,
-                      ),
-                    ),
-                    SizedBox(height: 18),
-                    Text(
-                      'Quản lý Facebook, TikTok và chatbot trong một không gian làm việc tập trung.',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 17,
-                        height: 1.5,
-                      ),
-                    ),
-                  ],
+              Expanded(
+                flex: 6,
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: formCard,
+                  ),
                 ),
               ),
-            ),
-          Align(
-            alignment: isWide ? Alignment.centerRight : Alignment.center,
-            child: SizedBox(
-              width: isWide
-                  ? MediaQuery.of(context).size.width * 0.52
-                  : double.infinity,
-              height: double.infinity,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Center(child: formCard),
-              ),
-            ),
+            ],
           ),
           Positioned(
             top: 16,
@@ -308,15 +346,54 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen> {
             child: IconButton(
               tooltip: 'Cấu hình URL máy chủ',
               style: IconButton.styleFrom(
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: Color(0xFFE8EBF2)),
+                backgroundColor: AppColors.surface,
+                side: const BorderSide(color: AppColors.border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
-              icon: const Icon(Icons.dns_outlined),
+              icon: const Icon(
+                Icons.dns_outlined,
+                size: 18,
+                color: AppColors.inkSecondary,
+              ),
               onPressed: _showServerConfigDialog,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _FeatureLine extends StatelessWidget {
+  final String text;
+  const _FeatureLine({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 5,
+          height: 5,
+          decoration: const BoxDecoration(
+            color: Colors.white54,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 14.5,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
