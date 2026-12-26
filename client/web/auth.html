@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Xác thực Facebook</title>
+    <title>Xác thực tài khoản</title>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -12,39 +12,61 @@
             justify-content: center;
             min-height: 100vh;
             margin: 0;
-            background: #f5f7fb;
-            color: #1e293b;
+            background: #f6f5f2;
+            color: #141413;
         }
         .card {
             background: #fff;
             padding: 28px 32px;
-            border-radius: 14px;
-            box-shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
-            max-width: 420px;
+            border-radius: 12px;
+            border: 1px solid #e4e1da;
+            max-width: 440px;
             text-align: center;
         }
-        .status { margin-top: 8px; color: #475569; font-size: 15px; }
+        .status { margin-top: 8px; color: #57554f; font-size: 14.5px; line-height: 1.5; }
     </style>
 </head>
 <body>
     <div class="card">
-        <h3>Xác thực Facebook</h3>
+        <h3 id="title">Xác thực tài khoản</h3>
         <p id="status" class="status">Đang xử lý xác thực... Vui lòng chờ.</p>
     </div>
     <script>
+        function detectPlatform(params) {
+            const state = params.get('state');
+            if (state && state.split('.').length === 3) {
+                try {
+                    let b64 = state.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+                    while (b64.length % 4 !== 0) b64 += '=';
+                    const payload = JSON.parse(atob(b64));
+                    if (payload && payload.platform === 'tiktok') return 'tiktok';
+                    if (payload && payload.platform === 'facebook') return 'facebook';
+                } catch (e) {}
+            }
+            if (params.get('scopes')) return 'tiktok';
+            return 'facebook';
+        }
+
         async function processAuth() {
+            const titleEl = document.getElementById('title');
             const statusEl = document.getElementById('status');
             const params = new URLSearchParams(window.location.search);
             const code = params.get('code');
             const state = params.get('state');
             const errorDesc = params.get('error_description') || params.get('error');
+            const platform = detectPlatform(params);
+            const label = platform === 'tiktok' ? 'TikTok' : 'Facebook';
+
+            titleEl.textContent = 'Xác thực ' + label;
+            document.title = 'Xác thực ' + label;
 
             if (errorDesc) {
-                statusEl.textContent = 'Đã hủy hoặc xảy ra lỗi cấp quyền Facebook: ' + errorDesc;
+                statusEl.textContent = 'Đã hủy hoặc xảy ra lỗi cấp quyền ' + label + ': ' + errorDesc;
+                if (!window.opener) return;
             }
 
             // If launched from Flutter Web popup (flutter_web_auth_2), hand the callback URL back
-            // to the Flutter app so /auth/facebook/callback is invoked exactly once.
+            // to the Flutter app so the callback endpoint is invoked exactly once.
             if (window.opener) {
                 try {
                     window.opener.postMessage({ 'flutter-web-auth-2': window.location.href }, window.location.origin);
@@ -57,7 +79,7 @@
                 } catch (e) {}
 
                 if (code) {
-                    statusEl.textContent = 'Đã nhận mã xác thực! Đang quay lại ứng dụng...';
+                    statusEl.textContent = 'Đã nhận mã xác thực ' + label + '! Đang quay lại ứng dụng...';
                 }
                 setTimeout(() => { window.close(); }, 600);
                 return;
@@ -81,15 +103,21 @@
                 }
 
                 if (!token) {
-                    statusEl.textContent = 'Lỗi: Bạn chưa đăng nhập vào FB Auto-Poster.';
+                    statusEl.textContent = 'Lỗi: Bạn chưa đăng nhập vào ĐăngBài Studio.';
                     return;
                 }
                 token = token.replace(/^"|"$/g, '');
 
                 const qs = new URLSearchParams({ code });
                 if (state) qs.set('state', state);
+                const redirectUri = window.location.origin + window.location.pathname;
+                qs.set('redirect_uri', redirectUri);
 
-                const response = await fetch(baseUrl + '/auth/facebook/callback?' + qs.toString(), {
+                const endpoint = platform === 'tiktok'
+                    ? '/auth/tiktok/callback?'
+                    : '/auth/facebook/callback?';
+
+                const response = await fetch(baseUrl + endpoint + qs.toString(), {
                     method: 'GET',
                     headers: {
                         'Authorization': 'Bearer ' + token,
@@ -98,11 +126,11 @@
                 });
 
                 if (response.ok) {
-                    statusEl.textContent = 'Kết nối thành công! Đang chuyển hướng...';
+                    statusEl.textContent = 'Kết nối ' + label + ' thành công! Đang chuyển hướng...';
                     setTimeout(() => { window.location.href = '/'; }, 1000);
                 } else {
                     const text = await response.text();
-                    statusEl.textContent = 'Kết nối thất bại: ' + text;
+                    statusEl.textContent = 'Kết nối ' + label + ' thất bại: ' + text;
                 }
             } catch (e) {
                 statusEl.textContent = 'Lỗi kết nối máy chủ: ' + e;
