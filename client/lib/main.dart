@@ -123,19 +123,32 @@ class FBAutoPosterApp extends StatelessWidget {
         chipTheme: ChipThemeData(
           backgroundColor: AppColors.surfaceMuted,
           selectedColor: AppColors.ink,
-          side: const BorderSide(color: AppColors.border),
+          checkmarkColor: Colors.white,
+          side: WidgetStateBorderSide.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return const BorderSide(color: AppColors.ink);
+            }
+            return const BorderSide(color: AppColors.border);
+          }),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(6),
           ),
-          labelStyle: const TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-            color: AppColors.ink,
-          ),
+          labelStyle: WidgetStateTextStyle.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: selected ? Colors.white : AppColors.ink,
+            );
+          }),
           secondaryLabelStyle: const TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w500,
             color: Colors.white,
+          ),
+          iconTheme: const IconThemeData(
+            color: AppColors.inkSecondary,
+            size: 16,
           ),
         ),
         segmentedButtonTheme: SegmentedButtonThemeData(

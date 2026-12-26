@@ -717,15 +717,27 @@ class _ComposerScreenState extends State<ComposerScreen> {
                         final selected = _selectedPageIds.contains(id);
                         return FilterChip(
                           selected: selected,
+                          selectedColor: const Color(0xFF141413),
+                          checkmarkColor: Colors.white,
                           avatar: Icon(
                             page['platform'] == 'tiktok'
                                 ? Icons.music_note
                                 : Icons.flag,
                             size: 16,
+                            color: selected
+                                ? Colors.white
+                                : const Color(0xFF57554F),
                           ),
                           label: Text(
                             '${page['platform'] == 'tiktok' ? 'TikTok' : 'Facebook'}: '
                             '${page['page_name']?.toString() ?? 'Tài khoản #$id'}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: selected
+                                  ? Colors.white
+                                  : const Color(0xFF141413),
+                            ),
                           ),
                           onSelected: (val) {
                             setState(() {
