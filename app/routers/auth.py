@@ -178,6 +178,7 @@ def tiktok_login_url(
         "scope": TIKTOK_SCOPES,
         "response_type": "code",
         "state": state,
+        "disable_auto_auth": 1,
     })
     return {
         "url": f"https://www.tiktok.com/v2/auth/authorize/?{params}",
@@ -311,6 +312,19 @@ def disconnect_account(
     ).first()
     if not account:
         raise HTTPException(404, "Social account not found")
+    # Detach optional foreign keys on rules/logs/orders so PostgreSQL never blocks deletion
+    db.query(models.AutoReplyRule).filter_by(social_account_id=account_id).update(
+        {"social_account_id": None}, synchronize_session=False
+    )
+    db.query(models.AutoReplyLog).filter_by(social_account_id=account_id).update(
+        {"social_account_id": None}, synchronize_session=False
+    )
+    db.query(models.CustomerOrder).filter_by(social_account_id=account_id).update(
+        {"social_account_id": None}, synchronize_session=False
+    )
+    db.query(models.PostTarget).filter_by(social_account_id=account_id).delete(
+        synchronize_session=False
+    )
     db.delete(account)
     db.commit()
     return {"deleted": True, "id": account_id}

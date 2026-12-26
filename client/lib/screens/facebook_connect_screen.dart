@@ -510,8 +510,21 @@ class _FacebookConnectScreenState extends State<FacebookConnectScreen> {
                   FilledButton.icon(
                     onPressed: _isConnecting ? null : _connectTikTok,
                     icon: const Icon(Icons.music_note),
-                    label: const Text('Kết nối TikTok'),
+                    label: Text(
+                      _tiktokAccounts.isEmpty
+                          ? 'Kết nối TikTok'
+                          : 'Thêm tài khoản TikTok',
+                    ),
                   ),
+                  if (_tiktokAccounts.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Mẹo: muốn thêm nick khác, hãy chuyển/đăng xuất nick cũ trên tiktok.com hoặc chọn "Đổi tài khoản" trong cửa sổ TikTok. Nếu dùng Sandbox, nhớ thêm nick mới vào Target Users.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                  ],
                   if (_tiktokAccounts.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     ..._tiktokAccounts.map((account) {
