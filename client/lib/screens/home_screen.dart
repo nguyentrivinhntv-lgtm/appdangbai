@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../main.dart';
 import '../services/api_service.dart';
@@ -17,7 +18,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedIndex = 0;
   int _refreshSeed = 0;
-  bool _canInstallPwa = false;
+  bool _showInstallButton = false;
 
   @override
   void initState() {
@@ -27,17 +28,79 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _syncInstallState() {
-    final available = PwaHelper.canInstall && !PwaHelper.isStandalone;
-    if (mounted && available != _canInstallPwa) {
-      setState(() => _canInstallPwa = available);
+    final available = kIsWeb && !PwaHelper.isStandalone;
+    if (mounted && available != _showInstallButton) {
+      setState(() => _showInstallButton = available);
     } else {
-      _canInstallPwa = available;
+      _showInstallButton = available;
     }
   }
 
   Future<void> _installPwa() async {
-    await PwaHelper.promptInstall();
-    _syncInstallState();
+    if (PwaHelper.canInstall) {
+      await PwaHelper.promptInstall();
+      _syncInstallState();
+      return;
+    }
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.download_rounded, size: 20, color: AppColors.ink),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Cài ĐăngBài Studio về máy',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '1. Android (Chrome / Edge):',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
+            SizedBox(height: 2),
+            Text(
+              'Bấm menu ⋮ ở góc trên bên phải → chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính".',
+              style: TextStyle(fontSize: 13, color: AppColors.inkSecondary),
+            ),
+            SizedBox(height: 12),
+            Text(
+              '2. iPhone / iPad (Safari):',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
+            SizedBox(height: 2),
+            Text(
+              'Bấm nút Chia sẻ (ô vuông có mũi tên lên ở dưới) → chọn "Thêm vào Màn hình chính".',
+              style: TextStyle(fontSize: 13, color: AppColors.inkSecondary),
+            ),
+            SizedBox(height: 12),
+            Text(
+              '3. Đang mở bằng Zalo / Messenger / Facebook?',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
+            SizedBox(height: 2),
+            Text(
+              'Bấm ⋮ / ⋯ ở góc trên → chọn "Mở bằng trình duyệt" (Chrome hoặc Safari) rồi thực hiện bước 1 hoặc 2.',
+              style: TextStyle(fontSize: 13, color: AppColors.inkSecondary),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Đã hiểu'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _goToTab(int index, {bool refresh = false}) {
@@ -65,7 +128,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.of(context).size.width >= 860;
+    final width = MediaQuery.of(context).size.width;
+    final isWide = width >= 860;
+    final isCompact = width < 480;
 
     final pages = [
       _DashboardTab(
@@ -96,7 +161,7 @@ class _HomeScreenState extends State<HomeScreen> {
               items: _navItems,
               onSelect: (i) => setState(() => _selectedIndex = i),
               onQuickCompose: () => _goToTab(1),
-              canInstallPwa: _canInstallPwa,
+              canInstallPwa: _showInstallButton,
               onInstallPwa: _installPwa,
             ),
           Expanded(
@@ -105,7 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 // Crisp minimal top header bar
                 Container(
                   height: 58,
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: EdgeInsets.symmetric(horizontal: isCompact ? 12 : 24),
                   decoration: const BoxDecoration(
                     color: AppColors.canvas,
                     border: Border(
@@ -116,27 +181,30 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       if (!isWide) ...[
                         const _BrandMark(size: 26),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                       ],
-                      Text(
-                        _titles[_selectedIndex],
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                          letterSpacing: -0.2,
+                      Expanded(
+                        child: Text(
+                          _titles[_selectedIndex],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: isCompact ? 14.5 : 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                            letterSpacing: -0.2,
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      if (!isWide && _canInstallPwa) ...[
-                        OutlinedButton.icon(
+                      const SizedBox(width: 8),
+                      if (!isWide && _showInstallButton) ...[
+                        FilledButton.icon(
                           onPressed: _installPwa,
-                          style: OutlinedButton.styleFrom(
+                          style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 8,
                             ),
-                            side: const BorderSide(color: AppColors.ink),
                             backgroundColor: AppColors.ink,
                             foregroundColor: Colors.white,
                           ),
@@ -146,24 +214,38 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: TextStyle(fontSize: 12),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                       ],
-                      OutlinedButton.icon(
-                        onPressed: () => setState(() => _refreshSeed++),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
+                      if (isCompact)
+                        IconButton(
+                          tooltip: 'Làm mới',
+                          onPressed: () => setState(() => _refreshSeed++),
+                          style: IconButton.styleFrom(
+                            backgroundColor: AppColors.surface,
+                            side: const BorderSide(color: AppColors.border),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
-                          side: const BorderSide(color: AppColors.border),
-                          backgroundColor: AppColors.surface,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                        )
+                      else
+                        OutlinedButton.icon(
+                          onPressed: () => setState(() => _refreshSeed++),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            side: const BorderSide(color: AppColors.border),
+                            backgroundColor: AppColors.surface,
+                          ),
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: const Text(
+                            'Làm mới',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
                         ),
-                        icon: const Icon(Icons.refresh_rounded, size: 16),
-                        label: const Text(
-                          'Làm mới',
-                          style: TextStyle(fontSize: 12.5),
-                        ),
-                      ),
                     ],
                   ),
                 ),
