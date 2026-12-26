@@ -120,6 +120,127 @@ def _try_ai_reply(
         return None
 
 
+def _detect_order_with_ai_or_fallback(
+    db: Session,
+    user_id: int,
+    message: str,
+    source: str = "comment",
+    commenter_name: Optional[str] = None,
+) -> dict:
+    """Detect purchase confirmation using active AI profiles, legacy key, or heuristic fallback."""
+    if not message or not message.strip():
+        return {"is_order": False}
+
+    # Try active multi-model AI profiles in priority order
+    profiles = (
+        db.query(models.ChatbotAIProfile)
+        .filter_by(user_id=user_id, is_active=True)
+        .order_by(models.ChatbotAIProfile.priority.asc(), models.ChatbotAIProfile.id.asc())
+        .all()
+    )
+    for prof in profiles:
+        if prof.provider.lower() != "ollama" and not prof.encrypted_api_key:
+            continue
+        try:
+            api_key = security.decrypt_token(prof.encrypted_api_key) if prof.encrypted_api_key else ""
+            return ai_service.detect_order_intent_ai(
+                provider=prof.provider,
+                api_key=api_key,
+                model=prof.model,
+                user_message=message,
+                source=source,
+                commenter_name=commenter_name,
+                api_base_url=prof.api_base_url,
+            )
+        except Exception as e:
+            logger.warning("Order AI detect failed on profile '%s': %s", prof.name, e)
+
+    # Try legacy single-key settings
+    settings = _get_ai_settings(db, user_id)
+    if settings and settings.encrypted_api_key:
+        try:
+            api_key = security.decrypt_token(settings.encrypted_api_key)
+            return ai_service.detect_order_intent_ai(
+                provider=settings.provider,
+                api_key=api_key,
+                model=settings.model,
+                user_message=message,
+                source=source,
+                commenter_name=commenter_name,
+                api_base_url=settings.api_base_url,
+            )
+        except Exception as e:
+            logger.warning("Order AI detect failed on legacy key for user %s: %s", user_id, e)
+
+    return ai_service.detect_order_intent_heuristic(message)
+
+
+def _record_order_if_purchase(
+    db: Session,
+    user_id: int,
+    social_account_id: Optional[int],
+    source: str,
+    message: str,
+    fb_post_id: Optional[str] = None,
+    fb_comment_id: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    customer_name: Optional[str] = None,
+    log_id: Optional[int] = None,
+) -> Optional[models.CustomerOrder]:
+    """Classify a customer comment/message and insert into customer_orders if it is an order."""
+    if not message or not message.strip():
+        return None
+    if fb_comment_id:
+        dup = (
+            db.query(models.CustomerOrder)
+            .filter_by(user_id=user_id, fb_comment_id=fb_comment_id)
+            .first()
+        )
+        if dup:
+            return None
+    if log_id is not None:
+        dup_log = (
+            db.query(models.CustomerOrder)
+            .filter_by(user_id=user_id, log_id=log_id)
+            .first()
+        )
+        if dup_log:
+            return None
+
+    result = _detect_order_with_ai_or_fallback(
+        db=db,
+        user_id=user_id,
+        message=message,
+        source=source,
+        commenter_name=customer_name,
+    )
+    if not result.get("is_order"):
+        return None
+
+    order = models.CustomerOrder(
+        user_id=user_id,
+        social_account_id=social_account_id,
+        log_id=log_id,
+        fb_post_id=fb_post_id,
+        fb_comment_id=fb_comment_id,
+        source=source,
+        customer_id=customer_id,
+        customer_name=customer_name or "Khách hàng",
+        phone=result.get("phone"),
+        address=result.get("address"),
+        product_summary=result.get("product_summary") or message.strip()[:200],
+        quantity=result.get("quantity") or 1,
+        raw_message=message.strip(),
+        confidence=result.get("confidence") or "medium",
+        detected_by=result.get("detected_by") or "ai",
+        status="pending",
+    )
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    return order
+
+
 def _render_template(template: Optional[str], commenter_name: Optional[str]) -> Optional[str]:
     if not template or not template.strip():
         return None
@@ -222,6 +343,21 @@ def process_comment_event(
                 source="comment",
             )
             if not matched:
+                # Even without a keyword reply rule, still check if the comment is an order confirmation.
+                try:
+                    _record_order_if_purchase(
+                        db=db,
+                        user_id=account.user_id,
+                        social_account_id=account.id,
+                        source="comment",
+                        message=comment_text,
+                        fb_post_id=fb_post_id,
+                        fb_comment_id=fb_comment_id,
+                        customer_id=commenter_id,
+                        customer_name=commenter_name,
+                    )
+                except Exception:
+                    logger.exception("Order detection failed for unmatched comment %s", fb_comment_id)
                 continue
 
             reply_msg = _render_template(matched.reply_comment, commenter_name)
@@ -278,6 +414,21 @@ def process_comment_event(
             )
             db.add(log)
             db.commit()
+            try:
+                _record_order_if_purchase(
+                    db=db,
+                    user_id=account.user_id,
+                    social_account_id=account.id,
+                    source="comment",
+                    message=comment_text,
+                    fb_post_id=fb_post_id,
+                    fb_comment_id=fb_comment_id,
+                    customer_id=commenter_id,
+                    customer_name=commenter_name,
+                    log_id=log.id,
+                )
+            except Exception:
+                logger.exception("Order detection failed for comment %s", fb_comment_id)
     except Exception:
         logger.exception("Error processing Facebook comment webhook")
     finally:
@@ -385,6 +536,20 @@ def process_messenger_event(
             )
             db.add(log)
             db.commit()
+            try:
+                _record_order_if_purchase(
+                    db=db,
+                    user_id=account.user_id,
+                    social_account_id=account.id,
+                    source="messenger",
+                    message=message_text,
+                    fb_comment_id=message_id,
+                    customer_id=sender_psid,
+                    customer_name=f"Messenger ({sender_psid[-6:]})",
+                    log_id=log.id,
+                )
+            except Exception:
+                logger.exception("Order detection failed for messenger %s", message_id)
     except Exception:
         logger.exception("Error processing Facebook Messenger webhook")
     finally:
@@ -1051,6 +1216,176 @@ def simulate_comment(
 def poll_now(current_user: models.User = Depends(security.get_current_user)):
     """Immediately scan recent comments on connected Pages and reply to matching ones."""
     return poll_recent_comments(user_id=current_user.id)
+
+
+# --- AI Customer Orders (Bảng chốt đơn hàng) ---
+
+@router.get("/orders", response_model=list[schemas.CustomerOrderOut])
+def list_orders(
+    status: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    q = (
+        db.query(models.CustomerOrder)
+        .options(joinedload(models.CustomerOrder.account))
+        .filter_by(user_id=current_user.id)
+    )
+    if status and status != "all":
+        q = q.filter_by(status=status)
+    rows = q.order_by(models.CustomerOrder.created_at.desc()).limit(limit).all()
+    if search and search.strip():
+        needle = search.strip().lower()
+        rows = [
+            r for r in rows
+            if needle in (r.customer_name or "").lower()
+            or needle in (r.phone or "").lower()
+            or needle in (r.product_summary or "").lower()
+            or needle in (r.address or "").lower()
+            or needle in (r.raw_message or "").lower()
+        ]
+    return rows
+
+
+@router.post("/orders", response_model=schemas.CustomerOrderOut)
+def create_order(
+    payload: schemas.CustomerOrderCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    if payload.social_account_id is not None:
+        acc = (
+            db.query(models.SocialAccount)
+            .filter_by(id=payload.social_account_id, user_id=current_user.id)
+            .first()
+        )
+        if not acc:
+            raise HTTPException(400, "Trang được chọn không hợp lệ")
+
+    order = models.CustomerOrder(
+        user_id=current_user.id,
+        social_account_id=payload.social_account_id,
+        source=payload.source,
+        customer_name=(payload.customer_name or "Khách hàng").strip(),
+        phone=payload.phone.strip() if payload.phone else None,
+        address=payload.address.strip() if payload.address else None,
+        product_summary=payload.product_summary.strip() if payload.product_summary else None,
+        quantity=payload.quantity,
+        raw_message=payload.raw_message.strip() if payload.raw_message else None,
+        note=payload.note.strip() if payload.note else None,
+        confidence="high",
+        detected_by="manual",
+        status=payload.status,
+    )
+    db.add(order)
+    db.commit()
+    return (
+        db.query(models.CustomerOrder)
+        .options(joinedload(models.CustomerOrder.account))
+        .filter_by(id=order.id)
+        .first()
+    )
+
+
+@router.patch("/orders/{order_id}", response_model=schemas.CustomerOrderOut)
+def update_order(
+    order_id: int,
+    payload: schemas.CustomerOrderUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    order = (
+        db.query(models.CustomerOrder)
+        .filter_by(id=order_id, user_id=current_user.id)
+        .first()
+    )
+    if not order:
+        raise HTTPException(404, "Không tìm thấy đơn hàng")
+
+    if payload.customer_name is not None:
+        order.customer_name = payload.customer_name.strip()
+    if payload.phone is not None:
+        order.phone = payload.phone.strip() or None
+    if payload.address is not None:
+        order.address = payload.address.strip() or None
+    if payload.product_summary is not None:
+        order.product_summary = payload.product_summary.strip() or None
+    if payload.quantity is not None:
+        order.quantity = payload.quantity
+    if payload.note is not None:
+        order.note = payload.note.strip() or None
+    if payload.status is not None:
+        order.status = payload.status
+
+    db.commit()
+    return (
+        db.query(models.CustomerOrder)
+        .options(joinedload(models.CustomerOrder.account))
+        .filter_by(id=order.id)
+        .first()
+    )
+
+
+@router.delete("/orders/{order_id}")
+def delete_order(
+    order_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    order = (
+        db.query(models.CustomerOrder)
+        .filter_by(id=order_id, user_id=current_user.id)
+        .first()
+    )
+    if not order:
+        raise HTTPException(404, "Không tìm thấy đơn hàng")
+    db.delete(order)
+    db.commit()
+    return {"deleted": True, "id": order_id}
+
+
+@router.post("/orders/scan-logs")
+def scan_logs_for_orders(
+    limit: int = Query(default=30, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(security.get_current_user),
+):
+    """Scan recent auto-reply logs with AI and extract any confirmed purchase comments/DMs into customer_orders."""
+    logs = (
+        db.query(models.AutoReplyLog)
+        .filter_by(user_id=current_user.id)
+        .order_by(models.AutoReplyLog.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    scanned = 0
+    created_orders = []
+    for log in logs:
+        msg = (log.comment_text or "").strip()
+        if not msg:
+            continue
+        scanned += 1
+        order = _record_order_if_purchase(
+            db=db,
+            user_id=current_user.id,
+            social_account_id=log.social_account_id,
+            source=log.source or "comment",
+            message=msg,
+            fb_post_id=log.fb_post_id,
+            fb_comment_id=log.fb_comment_id,
+            customer_id=log.commenter_id,
+            customer_name=log.commenter_name,
+            log_id=log.id,
+        )
+        if order is not None:
+            created_orders.append(order.id)
+    return {
+        "scanned": scanned,
+        "created_count": len(created_orders),
+        "created_order_ids": created_orders,
+    }
 
 
 # --- Public Facebook Webhook Endpoints ---

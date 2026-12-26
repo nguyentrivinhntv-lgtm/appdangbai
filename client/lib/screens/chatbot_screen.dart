@@ -16,16 +16,22 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   final _aiPromptController = TextEditingController();
   final _aiQuickRepliesController = TextEditingController();
   final _aiTestMsgController = TextEditingController(text: 'Shop ơi tư vấn giúp mình mẫu mới nhé');
+  final _orderSearchController = TextEditingController();
 
   List<Map<String, dynamic>> _pages = [];
   List<Map<String, dynamic>> _rules = [];
   List<Map<String, dynamic>> _logs = [];
   List<Map<String, dynamic>> _aiProfiles = [];
+  List<Map<String, dynamic>> _orders = [];
   Map<String, dynamic>? _webhookInfo;
   Map<String, dynamic>? _simResult;
   Map<String, dynamic>? _aiTestResult;
   int? _simPageId;
   String _simSource = 'messenger';
+  int _activeSection = 0; // 0 = rules & AI, 1 = AI order table
+  String _orderStatusFilter = 'all';
+  bool _isScanningOrders = false;
+  bool _isLoadingOrders = false;
 
   bool _aiEnabled = false;
   String _aiProvider = 'gemini';
@@ -55,6 +61,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     _aiPromptController.dispose();
     _aiQuickRepliesController.dispose();
     _aiTestMsgController.dispose();
+    _orderSearchController.dispose();
     super.dispose();
   }
 
@@ -68,6 +75,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
         ApiService().getChatbotWebhookInfo(),
         ApiService().getChatbotAISettings(),
         ApiService().getChatbotAIProfiles(),
+        ApiService().getChatbotOrders(),
       ]);
       if (!mounted) return;
       final ai = results[4] as Map<String, dynamic>;
@@ -77,6 +85,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
         _logs = results[2] as List<Map<String, dynamic>>;
         _webhookInfo = results[3] as Map<String, dynamic>;
         _aiProfiles = results[5] as List<Map<String, dynamic>>;
+        _orders = results[6] as List<Map<String, dynamic>>;
         _aiEnabled = ai['is_enabled'] == true;
         _aiProvider = ai['provider']?.toString() ?? 'gemini';
         _aiReplyMode = ai['reply_mode']?.toString() ?? 'fallback';
@@ -607,6 +616,548 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     );
   }
 
+  Future<void> _loadOrders() async {
+    setState(() => _isLoadingOrders = true);
+    try {
+      final rows = await ApiService().getChatbotOrders(
+        status: _orderStatusFilter == 'all' ? null : _orderStatusFilter,
+        search: _orderSearchController.text,
+      );
+      if (mounted) setState(() => _orders = rows);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không tải được bảng chốt đơn: ${ApiService.formatError(e)}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoadingOrders = false);
+    }
+  }
+
+  Future<void> _scanOrdersFromLogs() async {
+    setState(() => _isScanningOrders = true);
+    try {
+      final res = await ApiService().scanChatbotOrdersFromLogs(limit: 40);
+      if (!mounted) return;
+      final created = res['created_count'] ?? 0;
+      final scanned = res['scanned'] ?? 0;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            created > 0
+                ? 'AI đã quét $scanned bình luận/tin nhắn và lọc thêm $created đơn hàng mới.'
+                : 'Đã quét $scanned bình luận/tin nhắn — chưa phát hiện đơn chốt mới.',
+          ),
+        ),
+      );
+      await _loadOrders();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Lỗi khi lọc đơn bằng AI: ${ApiService.formatError(e)}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isScanningOrders = false);
+    }
+  }
+
+  Future<void> _updateOrderStatus(int orderId, String status) async {
+    try {
+      await ApiService().updateChatbotOrder(orderId, status: status);
+      await _loadOrders();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không cập nhật được trạng thái: ${ApiService.formatError(e)}')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteOrder(int orderId) async {
+    try {
+      await ApiService().deleteChatbotOrder(orderId);
+      await _loadOrders();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không xóa được đơn hàng: ${ApiService.formatError(e)}')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openOrderDialog({Map<String, dynamic>? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?['customer_name']?.toString() ?? '');
+    final phoneCtrl = TextEditingController(text: existing?['phone']?.toString() ?? '');
+    final productCtrl = TextEditingController(text: existing?['product_summary']?.toString() ?? '');
+    final qtyCtrl = TextEditingController(text: (existing?['quantity'] ?? 1).toString());
+    final addressCtrl = TextEditingController(text: existing?['address']?.toString() ?? '');
+    final noteCtrl = TextEditingController(text: existing?['note']?.toString() ?? '');
+    String status = existing?['status']?.toString() ?? 'pending';
+    String source = existing?['source']?.toString() ?? 'comment';
+    String? dialogError;
+    bool isSaving = false;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Thêm đơn chốt mới' : 'Chỉnh sửa đơn hàng #${existing['id']}'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (dialogError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFECACA)),
+                      ),
+                      child: Text(
+                        dialogError!,
+                        style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 12.5),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Tên khách hàng *'),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: phoneCtrl,
+                          decoration: const InputDecoration(labelText: 'Số điện thoại'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: qtyCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Số lượng'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: productCtrl,
+                    decoration: const InputDecoration(labelText: 'Sản phẩm / mẫu / size *'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: addressCtrl,
+                    decoration: const InputDecoration(labelText: 'Địa chỉ giao hàng'),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: status,
+                          decoration: const InputDecoration(labelText: 'Trạng thái'),
+                          items: const [
+                            DropdownMenuItem(value: 'pending', child: Text('Chờ xác nhận')),
+                            DropdownMenuItem(value: 'confirmed', child: Text('Đã xác nhận')),
+                            DropdownMenuItem(value: 'shipping', child: Text('Đang giao')),
+                            DropdownMenuItem(value: 'completed', child: Text('Hoàn tất')),
+                            DropdownMenuItem(value: 'cancelled', child: Text('Đã hủy')),
+                          ],
+                          onChanged: (v) => setDialogState(() => status = v ?? 'pending'),
+                        ),
+                      ),
+                      if (existing == null) ...[
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: source,
+                            decoration: const InputDecoration(labelText: 'Nguồn'),
+                            items: const [
+                              DropdownMenuItem(value: 'comment', child: Text('Bình luận')),
+                              DropdownMenuItem(value: 'messenger', child: Text('Messenger')),
+                            ],
+                            onChanged: (v) => setDialogState(() => source = v ?? 'comment'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Ghi chú nội bộ'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      if (nameCtrl.text.trim().isEmpty || productCtrl.text.trim().isEmpty) {
+                        setDialogState(() => dialogError = 'Vui lòng nhập tên khách hàng và sản phẩm.');
+                        return;
+                      }
+                      final qty = int.tryParse(qtyCtrl.text.trim()) ?? 1;
+                      setDialogState(() {
+                        isSaving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        if (existing == null) {
+                          await ApiService().createChatbotOrder(
+                            customerName: nameCtrl.text.trim(),
+                            phone: phoneCtrl.text.trim().isEmpty ? null : phoneCtrl.text.trim(),
+                            address: addressCtrl.text.trim().isEmpty ? null : addressCtrl.text.trim(),
+                            productSummary: productCtrl.text.trim(),
+                            quantity: qty < 1 ? 1 : qty,
+                            note: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
+                            source: source,
+                            status: status,
+                          );
+                        } else {
+                          await ApiService().updateChatbotOrder(
+                            existing['id'] as int,
+                            customerName: nameCtrl.text.trim(),
+                            phone: phoneCtrl.text.trim(),
+                            address: addressCtrl.text.trim(),
+                            productSummary: productCtrl.text.trim(),
+                            quantity: qty < 1 ? 1 : qty,
+                            note: noteCtrl.text.trim(),
+                            status: status,
+                          );
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadOrders();
+                      } catch (e) {
+                        setDialogState(() {
+                          isSaving = false;
+                          dialogError = ApiService.formatError(e);
+                        });
+                      }
+                    },
+              child: Text(existing == null ? 'Thêm đơn' : 'Lưu thay đổi'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  (String, Color, Color) _orderStatusStyle(String status) {
+    switch (status) {
+      case 'confirmed':
+        return ('Đã xác nhận', const Color(0xFF1D4ED8), const Color(0xFFEFF6FF));
+      case 'shipping':
+        return ('Đang giao', const Color(0xFF6D28D9), const Color(0xFFF5F3FF));
+      case 'completed':
+        return ('Hoàn tất', const Color(0xFF15803D), const Color(0xFFF0FDF4));
+      case 'cancelled':
+        return ('Đã hủy', const Color(0xFFB91C1C), const Color(0xFFFEF2F2));
+      default:
+        return ('Chờ xác nhận', const Color(0xFFB45309), const Color(0xFFFFFBEB));
+    }
+  }
+
+  Widget _buildOrdersTab() {
+    const filters = [
+      ('all', 'Tất cả'),
+      ('pending', 'Chờ xác nhận'),
+      ('confirmed', 'Đã xác nhận'),
+      ('shipping', 'Đang giao'),
+      ('completed', 'Hoàn tất'),
+      ('cancelled', 'Đã hủy'),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Icon(Icons.shopping_bag_outlined, size: 20, color: Color(0xFF141413)),
+                    const Text(
+                      'Bảng chốt đơn hàng (AI tự lọc)',
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: _isScanningOrders ? null : _scanOrdersFromLogs,
+                      icon: _isScanningOrders
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.auto_awesome, size: 16),
+                      label: Text(_isScanningOrders ? 'Đang lọc...' : 'AI lọc từ lịch sử'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _openOrderDialog(),
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('Thêm đơn'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Khi khách bình luận hoặc nhắn Messenger chốt mua hàng (ví dụ: "chốt 2 áo thun size L 0912..."), AI sẽ tự động tách tên, SĐT, sản phẩm, số lượng, địa chỉ sang bảng này.',
+                  style: TextStyle(fontSize: 12.5, color: Color(0xFF57554F)),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _orderSearchController,
+                  onSubmitted: (_) => _loadOrders(),
+                  decoration: InputDecoration(
+                    hintText: 'Tìm theo tên khách, SĐT, sản phẩm hoặc địa chỉ...',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.arrow_forward, size: 18),
+                      tooltip: 'Tìm kiếm',
+                      onPressed: _loadOrders,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: filters.map((f) {
+                    final selected = _orderStatusFilter == f.$1;
+                    return ChoiceChip(
+                      label: Text(
+                        f.$2,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: selected ? Colors.white : const Color(0xFF141413),
+                        ),
+                      ),
+                      selected: selected,
+                      selectedColor: const Color(0xFF141413),
+                      checkmarkColor: Colors.white,
+                      onSelected: (_) {
+                        setState(() => _orderStatusFilter = f.$1);
+                        _loadOrders();
+                      },
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_isLoadingOrders)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          )
+        else if (_orders.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+              child: Column(
+                children: [
+                  const Icon(Icons.receipt_long_outlined, size: 32, color: Color(0xFF838079)),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Chưa có đơn hàng nào được lọc',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Bấm "AI lọc từ lịch sử" để quét các bình luận/tin nhắn cũ hoặc chờ khách mới chốt đơn.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF838079)),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          Card(
+            child: Column(
+              children: List.generate(_orders.length * 2 - 1, (idx) {
+                if (idx.isOdd) return const Divider(height: 1);
+                final o = _orders[idx ~/ 2];
+                final id = o['id'] as int;
+                final st = o['status']?.toString() ?? 'pending';
+                final (_, stColor, stBg) = _orderStatusStyle(st);
+                final detectedBy = o['detected_by']?.toString() ?? 'ai';
+                final source = o['source']?.toString() ?? 'comment';
+                final rawCreated = o['created_at']?.toString() ?? '';
+                final dt = DateTime.tryParse(rawCreated.endsWith('Z') ? rawCreated : '${rawCreated}Z')?.toLocal();
+                final timeLabel = dt != null
+                    ? '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
+                    : '';
+
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            '#ĐH$id · ${o['customer_name'] ?? 'Khách hàng'}',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF6F5F2),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(color: const Color(0xFFE4E1DA)),
+                            ),
+                            child: Text(
+                              source == 'messenger' ? 'Messenger' : 'Bình luận',
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF57554F)),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: stBg,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              detectedBy == 'ai'
+                                  ? 'AI'
+                                  : detectedBy == 'manual'
+                                      ? 'Thủ công'
+                                      : 'Từ khóa',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: stColor),
+                            ),
+                          ),
+                          const Spacer(),
+                          if (timeLabel.isNotEmpty)
+                            Text(
+                              timeLabel,
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF838079)),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Sản phẩm: ${o['product_summary'] ?? '—'}  (SL: ${o['quantity'] ?? 1})',
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFF141413)),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 16,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            'SĐT: ${(o['phone']?.toString().isNotEmpty == true) ? o['phone'] : 'Chưa có'}',
+                            style: const TextStyle(fontSize: 12.5, color: Color(0xFF57554F)),
+                          ),
+                          if (o['address']?.toString().isNotEmpty == true)
+                            Text(
+                              'Địa chỉ: ${o['address']}',
+                              style: const TextStyle(fontSize: 12.5, color: Color(0xFF57554F)),
+                            ),
+                          if (o['page_name']?.toString().isNotEmpty == true)
+                            Text(
+                              'Trang: ${o['page_name']}',
+                              style: const TextStyle(fontSize: 12.5, color: Color(0xFF57554F)),
+                            ),
+                        ],
+                      ),
+                      if (o['raw_message']?.toString().isNotEmpty == true) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Gốc: "${o['raw_message']}"',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF838079),
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                      ],
+                      if (o['note']?.toString().isNotEmpty == true) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Ghi chú: ${o['note']}',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF57554F)),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 170,
+                            child: DropdownButtonFormField<String>(
+                              initialValue: st,
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              ),
+                              items: const [
+                                DropdownMenuItem(value: 'pending', child: Text('Chờ xác nhận', style: TextStyle(fontSize: 12.5))),
+                                DropdownMenuItem(value: 'confirmed', child: Text('Đã xác nhận', style: TextStyle(fontSize: 12.5))),
+                                DropdownMenuItem(value: 'shipping', child: Text('Đang giao', style: TextStyle(fontSize: 12.5))),
+                                DropdownMenuItem(value: 'completed', child: Text('Hoàn tất', style: TextStyle(fontSize: 12.5))),
+                                DropdownMenuItem(value: 'cancelled', child: Text('Đã hủy', style: TextStyle(fontSize: 12.5))),
+                              ],
+                              onChanged: (v) {
+                                if (v != null && v != st) _updateOrderStatus(id, v);
+                              },
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: 'Sửa đơn hàng',
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () => _openOrderDialog(existing: o),
+                          ),
+                          IconButton(
+                            tooltip: 'Xóa đơn hàng',
+                            icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFB91C1C)),
+                            onPressed: () => _deleteOrder(id),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -614,11 +1165,40 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
+    final pendingCount = _orders.where((o) => o['status'] == 'pending').length;
+
     return RefreshIndicator(
       onRefresh: _loadAll,
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: SegmentedButton<int>(
+              segments: [
+                const ButtonSegment<int>(
+                  value: 0,
+                  icon: Icon(Icons.smart_toy_outlined, size: 16),
+                  label: Text('Quy tắc & AI'),
+                ),
+                ButtonSegment<int>(
+                  value: 1,
+                  icon: const Icon(Icons.shopping_bag_outlined, size: 16),
+                  label: Text(
+                    pendingCount > 0 ? 'Chốt đơn hàng ($pendingCount)' : 'Chốt đơn hàng',
+                  ),
+                ),
+              ],
+              selected: {_activeSection},
+              onSelectionChanged: (s) {
+                setState(() => _activeSection = s.first);
+                if (s.first == 1) _loadOrders();
+              },
+            ),
+          ),
+          if (_activeSection == 1) ...[
+            _buildOrdersTab(),
+          ] else ...[
           // 1. Webhook Config Guide Card
           Card(
             child: Padding(
@@ -1282,6 +1862,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                 ),
               );
             }),
+          ],
         ],
       ),
     );

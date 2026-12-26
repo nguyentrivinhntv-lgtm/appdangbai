@@ -211,3 +211,35 @@ class ChatbotAIProfile(Base):
     priority = Column(Integer, default=1)  # lower number = higher priority
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class CustomerOrder(Base):
+    """Purchase confirmation / order lead extracted by AI from comments or Messenger."""
+    __tablename__ = "customer_orders"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    social_account_id = Column(Integer, ForeignKey("social_accounts.id"), nullable=True)
+    log_id = Column(Integer, ForeignKey("auto_reply_logs.id"), nullable=True)
+    fb_post_id = Column(String(128), nullable=True)
+    fb_comment_id = Column(String(128), nullable=True, index=True)
+    source = Column(String(20), default="comment")  # comment | messenger
+    customer_id = Column(String(64), nullable=True)
+    customer_name = Column(String(255), nullable=True)
+    phone = Column(String(32), nullable=True)
+    address = Column(Text, nullable=True)
+    product_summary = Column(Text, nullable=True)
+    quantity = Column(Integer, default=1)
+    raw_message = Column(Text, nullable=True)
+    note = Column(Text, nullable=True)
+    confidence = Column(String(16), default="high")  # high | medium | low
+    detected_by = Column(String(16), default="ai")  # ai | keyword | manual
+    status = Column(String(24), default="pending")  # pending | confirmed | shipping | completed | cancelled
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    account = relationship("SocialAccount")
+
+    @property
+    def page_name(self) -> str | None:
+        return self.account.page_name if self.account else None

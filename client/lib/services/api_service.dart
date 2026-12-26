@@ -632,4 +632,89 @@ class ApiService {
   Future<void> deleteChatbotAIProfile(int profileId) async {
     await dio.delete('/chatbot/ai-profiles/$profileId');
   }
+
+  // --- AI Customer Orders (Bảng chốt đơn hàng) ---
+
+  Future<List<Map<String, dynamic>>> getChatbotOrders({
+    String? status,
+    String? search,
+  }) async {
+    final res = await dio.get(
+      '/chatbot/orders',
+      queryParameters: {
+        if (status != null && status != 'all') 'status': status,
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+      },
+    );
+    return List<Map<String, dynamic>>.from(
+      (res.data as List).map((e) => Map<String, dynamic>.from(e)),
+    );
+  }
+
+  Future<Map<String, dynamic>> createChatbotOrder({
+    int? socialAccountId,
+    String source = 'comment',
+    required String customerName,
+    String? phone,
+    String? address,
+    required String productSummary,
+    int quantity = 1,
+    String? rawMessage,
+    String? note,
+    String status = 'pending',
+  }) async {
+    final res = await dio.post(
+      '/chatbot/orders',
+      data: {
+        'social_account_id': socialAccountId,
+        'source': source,
+        'customer_name': customerName,
+        'phone': phone,
+        'address': address,
+        'product_summary': productSummary,
+        'quantity': quantity,
+        'raw_message': rawMessage,
+        'note': note,
+        'status': status,
+      },
+    );
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<Map<String, dynamic>> updateChatbotOrder(
+    int orderId, {
+    String? customerName,
+    String? phone,
+    String? address,
+    String? productSummary,
+    int? quantity,
+    String? note,
+    String? status,
+  }) async {
+    final res = await dio.patch(
+      '/chatbot/orders/$orderId',
+      data: {
+        if (customerName != null) 'customer_name': customerName,
+        if (phone != null) 'phone': phone,
+        if (address != null) 'address': address,
+        if (productSummary != null) 'product_summary': productSummary,
+        if (quantity != null) 'quantity': quantity,
+        if (note != null) 'note': note,
+        if (status != null) 'status': status,
+      },
+    );
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<void> deleteChatbotOrder(int orderId) async {
+    await dio.delete('/chatbot/orders/$orderId');
+  }
+
+  Future<Map<String, dynamic>> scanChatbotOrdersFromLogs({int limit = 30}) async {
+    final res = await dio.post(
+      '/chatbot/orders/scan-logs',
+      queryParameters: {'limit': limit},
+    );
+    return Map<String, dynamic>.from(res.data);
+  }
 }

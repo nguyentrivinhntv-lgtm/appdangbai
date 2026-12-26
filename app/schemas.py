@@ -345,3 +345,55 @@ class ChatbotAIProfileOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+OrderStatusLiteral = Literal["pending", "confirmed", "shipping", "completed", "cancelled"]
+
+
+class CustomerOrderCreate(BaseModel):
+    social_account_id: Optional[int] = None
+    source: Literal["comment", "messenger"] = "comment"
+    customer_name: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    product_summary: Optional[str] = None
+    quantity: int = Field(default=1, ge=1, le=9999)
+    raw_message: Optional[str] = None
+    note: Optional[str] = None
+    status: OrderStatusLiteral = "pending"
+
+
+class CustomerOrderUpdate(BaseModel):
+    customer_name: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    product_summary: Optional[str] = None
+    quantity: Optional[int] = Field(default=None, ge=1, le=9999)
+    note: Optional[str] = None
+    status: Optional[OrderStatusLiteral] = None
+
+
+class CustomerOrderOut(BaseModel):
+    id: int
+    social_account_id: Optional[int] = None
+    page_name: Optional[str] = None
+    log_id: Optional[int] = None
+    fb_post_id: Optional[str] = None
+    fb_comment_id: Optional[str] = None
+    source: str = "comment"
+    customer_id: Optional[str] = None
+    customer_name: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    product_summary: Optional[str] = None
+    quantity: int = 1
+    raw_message: Optional[str] = None
+    note: Optional[str] = None
+    confidence: str = "high"
+    detected_by: str = "ai"
+    status: str = "pending"
+    created_at: Optional[datetime.datetime] = None
+    updated_at: Optional[datetime.datetime] = None
+
+    class Config:
+        from_attributes = True
