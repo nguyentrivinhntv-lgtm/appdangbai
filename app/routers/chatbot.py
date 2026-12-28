@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db, SessionLocal
-from app import models, schemas, security, facebook_service, ai_service
+from app import models, schemas, security, facebook_service, ai_service, product_search
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +66,15 @@ def _try_ai_reply(
     system_prompt = settings.system_prompt
     fallback_qr = _parse_quick_replies(settings.default_quick_replies)
 
+    # Retrieve top matching furniture products from catalog (RAG-lite)
+    product_context = None
+    try:
+        matched_products = product_search.search_products(db, user_id, user_message, limit=10)
+        if matched_products:
+            product_context = product_search.format_products_for_prompt(matched_products)
+    except Exception as e:
+        logger.warning("Product search failed for user %s: %s", user_id, e)
+
     # 1. Try active multi-model AI profiles in priority order (automatic fallback on error)
     profiles = (
         db.query(models.ChatbotAIProfile)
@@ -88,6 +97,7 @@ def _try_ai_reply(
                 commenter_name=commenter_name,
                 api_base_url=prof.api_base_url,
                 fallback_quick_replies=fallback_qr,
+                product_context=product_context,
             )
             res["profile_name"] = prof.name
             res["provider"] = prof.provider
@@ -111,6 +121,7 @@ def _try_ai_reply(
             commenter_name=commenter_name,
             api_base_url=settings.api_base_url,
             fallback_quick_replies=fallback_qr,
+            product_context=product_context,
         )
         res["provider"] = settings.provider
         res["model"] = settings.model
@@ -490,16 +501,29 @@ def process_messenger_event(
             if ai_result:
                 reply_text = ai_result["reply"]
                 quick_replies = ai_result.get("quick_replies") or []
+                send_product_code = ai_result.get("send_product_code")
                 matched_id = None
             elif matched:
                 reply_text = _render_template(matched.private_message or matched.reply_comment, None)
                 quick_replies = _parse_quick_replies(matched.quick_replies)
+                send_product_code = None
                 matched_id = matched.id
             else:
                 continue
 
             if not reply_text:
                 continue
+
+            # Resolve image_url ONLY from DB (anti-hallucination: never trust an AI-generated URL)
+            product_image_url = None
+            if send_product_code:
+                prod = (
+                    db.query(models.Product)
+                    .filter_by(user_id=account.user_id, code=send_product_code, is_active=True)
+                    .first()
+                )
+                if prod and prod.image_url and prod.image_url.startswith("http"):
+                    product_image_url = prod.image_url
 
             sent_msg = None
             err_msg = None
@@ -513,6 +537,16 @@ def process_messenger_event(
                     quick_replies=quick_replies,
                 )
                 sent_msg = reply_text
+                if product_image_url:
+                    try:
+                        facebook_service.send_messenger_image(
+                            page_id=fb_page_id,
+                            recipient_psid=sender_psid,
+                            page_token=page_token,
+                            image_url=product_image_url,
+                        )
+                    except facebook_service.FacebookAPIError as img_err:
+                        logger.warning("Messenger image send failed for %s (%s): %s", send_product_code, product_image_url, img_err)
             except facebook_service.FacebookAPIError as e:
                 err_msg = f"Messenger reply error: {e}"
             except Exception as e:

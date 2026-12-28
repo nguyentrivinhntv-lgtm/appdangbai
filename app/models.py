@@ -2,7 +2,7 @@ import enum
 import json
 import datetime
 from sqlalchemy import (
-    Column, Integer, String, Text, DateTime, ForeignKey, Enum, Boolean
+    Column, Integer, String, Text, DateTime, ForeignKey, Enum, Boolean, UniqueConstraint
 )
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -243,3 +243,47 @@ class CustomerOrder(Base):
     @property
     def page_name(self) -> str | None:
         return self.account.page_name if self.account else None
+
+
+class Product(Base):
+    """Furniture product catalog entry imported from CHON_ANH_NOI_THAT.xlsx."""
+    __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint("user_id", "code", name="uq_products_user_code"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    code = Column(String(32), nullable=False, index=True)
+    category_code = Column(String(16), nullable=True, index=True)
+    category = Column(String(128), nullable=True)
+    line_name = Column(String(255), nullable=True)
+    sample_name = Column(Text, nullable=True)
+    image_filename = Column(String(255), nullable=True)
+    image_url = Column(String(1000), nullable=True)
+    note = Column(Text, nullable=True)
+    is_selected = Column(Boolean, default=True, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    search_text = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    variants = relationship(
+        "ProductVariant",
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductVariant.sort_order.asc()",
+    )
+
+
+class ProductVariant(Base):
+    """One size/price option for a product."""
+    __tablename__ = "product_variants"
+
+    id = Column(Integer, primary_key=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    size = Column(String(128), nullable=True)
+    price = Column(Integer, nullable=True)  # VND integer
+    sort_order = Column(Integer, default=0, nullable=False)
+
+    product = relationship("Product", back_populates="variants")

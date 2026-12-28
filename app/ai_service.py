@@ -33,22 +33,51 @@ def _parse_ai_json(raw_text: str, fallback_quick_replies: list[str]) -> dict:
                 quick_replies = [str(x).strip()[:20] for x in qr if str(x).strip()][:3]
             else:
                 quick_replies = fallback_quick_replies[:3]
+            raw_code = parsed.get("send_product_code")
+            send_product_code = None
+            if raw_code and str(raw_code).strip().lower() not in ("null", "none", "n/a", ""):
+                send_product_code = str(raw_code).strip().upper()
             if reply:
-                return {"reply": reply, "quick_replies": quick_replies}
+                return {
+                    "reply": reply,
+                    "quick_replies": quick_replies,
+                    "send_product_code": send_product_code,
+                }
     except ValueError:
         pass
-    return {"reply": cleaned or "Cảm ơn bạn đã liên hệ! Shop sẽ hỗ trợ bạn ngay nhé.", "quick_replies": fallback_quick_replies[:3]}
+    return {
+        "reply": cleaned or "Cảm ơn bạn đã liên hệ! Shop sẽ hỗ trợ bạn ngay nhé.",
+        "quick_replies": fallback_quick_replies[:3],
+        "send_product_code": None,
+    }
 
 
-def _build_instruction(system_prompt: Optional[str], source: str, commenter_name: Optional[str]) -> str:
+def _build_instruction(
+    system_prompt: Optional[str],
+    source: str,
+    commenter_name: Optional[str],
+    product_context: Optional[str] = None,
+) -> str:
     base = (system_prompt or DEFAULT_SYSTEM_PROMPT).strip()
     channel = "tin nhắn Messenger" if source == "messenger" else "bình luận bài viết Facebook"
     name = (commenter_name or "bạn").strip()
+    catalog_block = ""
+    if product_context and product_context.strip():
+        catalog_block = (
+            f"\n\n{product_context.strip()}\n\n"
+            "QUY TẮC TƯ VẤN SẢN PHẨM:\n"
+            "- CHỈ báo kích thước và giá đúng như danh sách sản phẩm ở trên, TUYỆT ĐỐI không tự bịa giá hoặc link.\n"
+            "- Nếu sản phẩm chưa có giá/kích thước, nói rõ shop sẽ kiểm tra và báo giá theo kích thước khách cần.\n"
+            "- Mỗi lượt CHỈ chọn tối đa 1 mã sản phẩm phù hợp nhất để gửi ảnh qua trường send_product_code "
+            "(chỉ chọn mẫu ghi 'Có ảnh sẵn: Có'). Nếu không cần gửi ảnh, đặt send_product_code là null.\n"
+            "- Khi gửi ảnh mẫu, nhớ nhắc nhẹ dòng này bên em còn mẫu khác, khách muốn xem thêm thì nhắn nhé."
+        )
     return (
-        f"{base}\n\n"
+        f"{base}{catalog_block}\n\n"
         f"Bạn đang trả lời {channel} của khách tên '{name}'. "
         "CHỈ trả về JSON hợp lệ theo đúng cấu trúc sau (không thêm văn bản ngoài JSON):\n"
-        '{"reply": "câu trả lời ngắn gọn tiếng Việt", "quick_replies": ["gợi ý 1", "gợi ý 2", "gợi ý 3"]}\n'
+        '{"reply": "câu trả lời ngắn gọn tiếng Việt", "quick_replies": ["gợi ý 1", "gợi ý 2", "gợi ý 3"], '
+        '"send_product_code": "MÃ_SẢN_PHẨM hoặc null"}\n'
         "Mỗi mục trong quick_replies phải ngắn gọn tối đa 20 ký tự."
     )
 
@@ -72,12 +101,13 @@ def generate_chatbot_reply(
     commenter_name: Optional[str] = None,
     api_base_url: Optional[str] = None,
     fallback_quick_replies: Optional[list[str]] = None,
+    product_context: Optional[str] = None,
 ) -> dict:
     provider_norm = (provider or "gemini").lower()
     if provider_norm != "ollama" and (not api_key or not api_key.strip()):
         raise AIServiceError("Chưa cấu hình API Key AI.")
 
-    instruction = _build_instruction(system_prompt, source, commenter_name)
+    instruction = _build_instruction(system_prompt, source, commenter_name, product_context=product_context)
     fb_qr = [q.strip()[:20] for q in (fallback_quick_replies or []) if q.strip()]
     default_base, default_model = PROVIDER_DEFAULTS.get(provider_norm, ("https://api.openai.com/v1", "gpt-4o-mini"))
     model_name = (model or ("gemini-2.5-flash" if provider_norm == "gemini" else default_model)).strip()

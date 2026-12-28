@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import ensure_schema
-from app.routers import auth, posts, chatbot
+from app.routers import auth, posts, chatbot, products
 from app.routers.chatbot import poll_recent_comments
 from app.tasks import (
     claim_due_posts,
@@ -90,6 +90,7 @@ app.include_router(auth.router)
 app.include_router(posts.router)
 app.include_router(chatbot.router)
 app.include_router(chatbot.webhook_router)
+app.include_router(products.router)
 
 
 @app.get("/health")

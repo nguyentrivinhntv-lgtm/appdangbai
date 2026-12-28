@@ -19,3 +19,9 @@ media/*
 client/build/
 client/.dart_tool/
 client/.flutter-plugins*
+
+# Large product image folder & Excel backups (do not push to GitHub)
+ảnh tất cả sản phẩm nội thất/
+ảnh tất cả sản phẩm nội thất.rar
+CHON_ANH_NOI_THAT_CO_LINK.xlsx
+_compressed_products/

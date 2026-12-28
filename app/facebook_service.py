@@ -218,6 +218,35 @@ def send_messenger_message(
     return data.get("message_id") or data.get("id", "")
 
 
+def send_messenger_image(
+    page_id: str,
+    recipient_psid: str,
+    page_token: str,
+    image_url: str,
+) -> str:
+    """Send a single image attachment on Messenger from a public HTTPS URL."""
+    r = httpx.post(
+        f"{GRAPH_URL}/{page_id}/messages",
+        params={"access_token": page_token},
+        json={
+            "recipient": {"id": recipient_psid},
+            "messaging_type": "RESPONSE",
+            "message": {
+                "attachment": {
+                    "type": "image",
+                    "payload": {
+                        "url": image_url,
+                        "is_reusable": True,
+                    },
+                }
+            },
+        },
+        timeout=30,
+    )
+    data = _parse_response(r)
+    return data.get("message_id") or data.get("id", "")
+
+
 def subscribe_page_webhooks(page_id: str, page_token: str, fields: str = "feed") -> dict:
     """Subscribe a Facebook Page to this App's webhooks (requires pages_manage_metadata)."""
     return _post(
