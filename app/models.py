@@ -164,6 +164,7 @@ class AutoReplyLog(Base):
     comment_reply_sent = Column(Text, nullable=True)
     private_message_sent = Column(Text, nullable=True)
     quick_replies_sent = Column(Text, nullable=True)
+    product_code_sent = Column(String(32), nullable=True)
     status = Column(String(32), default="replied")  # replied | simulated | skipped | failed
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)

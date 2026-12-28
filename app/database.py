@@ -63,6 +63,16 @@ def ensure_schema():
                 for stmt in account_migrations:
                     conn.execute(text(stmt))
 
+    if "auto_reply_logs" in inspector.get_table_names():
+        log_cols = {col["name"] for col in inspector.get_columns("auto_reply_logs")}
+        if "product_code_sent" not in log_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE auto_reply_logs ADD COLUMN product_code_sent VARCHAR(32)"))
+        if account_migrations:
+            with engine.begin() as conn:
+                for stmt in account_migrations:
+                    conn.execute(text(stmt))
+
     post_cols = {col["name"] for col in inspect(engine).get_columns("posts")}
     post_migrations = []
     for column, column_type, default in [

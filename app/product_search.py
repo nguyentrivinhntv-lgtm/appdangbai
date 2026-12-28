@@ -100,6 +100,7 @@ def search_products(
     user_id: int,
     message: str,
     limit: int = 10,
+    exclude_codes: Optional[set[str]] = None,
 ) -> list[models.Product]:
     """
     Lightweight RAG-style SQL/keyword retrieval over a user's product catalog.
@@ -206,7 +207,11 @@ def search_products(
         if prod.image_url:
             score += 0.5
 
-        if score > 0:
+        # Penalize products already sent to this customer so "Xem mẫu khác" flips to a fresh sample
+        if exclude_codes and (prod.code or "").upper() in exclude_codes:
+            score -= 50.0
+
+        if score > 0 or (exclude_codes and (prod.code or "").upper() in exclude_codes and matched_tokens > 0):
             scored.append((score, prod))
 
     scored.sort(key=lambda item: (-item[0], item[1].code or ""))

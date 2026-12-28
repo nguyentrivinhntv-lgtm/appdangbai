@@ -70,27 +70,43 @@ def _try_ai_reply(
     # Retrieve top matching furniture products from catalog (RAG-lite)
     product_context = None
     try:
-        matched_products = product_search.search_products(db, user_id, user_message, limit=15)
-        # If customer sent a follow-up like "Tui muốn xem hình ảnh" / "Ảnh đâu",
-        # look back at their recent Messenger messages to keep context.
-        if not matched_products and sender_id:
+        recent_logs = []
+        exclude_codes: set[str] = set()
+        if sender_id:
             recent_logs = (
                 db.query(models.AutoReplyLog)
                 .filter_by(user_id=user_id, commenter_id=sender_id, source=source)
                 .order_by(models.AutoReplyLog.id.desc())
-                .limit(4)
+                .limit(6)
                 .all()
             )
+            exclude_codes = {
+                l.product_code_sent.strip().upper()
+                for l in recent_logs
+                if l.product_code_sent
+            }
+
+        matched_products = product_search.search_products(
+            db, user_id, user_message, limit=15, exclude_codes=exclude_codes
+        )
+        # If customer sent a follow-up like "Tui muốn xem hình ảnh" / "Mẫu tủ khác",
+        # look back at their recent Messenger messages to keep context.
+        if not matched_products and recent_logs:
             combined_query = " ".join(
                 l.comment_text for l in recent_logs if l.comment_text
             ).strip()
             if combined_query:
                 matched_products = product_search.search_products(
-                    db, user_id, f"{user_message} {combined_query}", limit=15
+                    db, user_id, f"{user_message} {combined_query}", limit=15, exclude_codes=exclude_codes
                 )
 
         if matched_products:
             product_context = product_search.format_products_for_prompt(matched_products)
+            if exclude_codes:
+                product_context += (
+                    "\n\nCác mã ĐÃ GỬI cho khách trước đó (KHÔNG chọn lại trừ khi khách hỏi đích danh): "
+                    + ", ".join(sorted(exclude_codes))
+                )
         else:
             cat_summary = product_search.format_categories_summary(db, user_id)
             if cat_summary:
@@ -589,6 +605,7 @@ def process_messenger_event(
                 comment_reply_sent=None,
                 private_message_sent=sent_msg,
                 quick_replies_sent=", ".join(quick_replies) if (sent_msg and quick_replies) else None,
+                product_code_sent=send_product_code if product_image_url else None,
                 status="replied" if sent_msg else "failed",
                 error_message=err_msg,
             )
