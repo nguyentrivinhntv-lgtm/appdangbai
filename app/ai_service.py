@@ -78,11 +78,11 @@ def _build_instruction(
         catalog_block = (
             f"\n\n{product_context.strip()}\n\n"
             "QUY TẮC TƯ VẤN SẢN PHẨM:\n"
-            "- CHỈ báo tên mẫu, mã sản phẩm, loại gỗ, kích thước và giá đúng như danh sách sản phẩm ở trên, TUYỆT ĐỐI không tự bịa mẫu, mã (như P001) hay giá.\n"
-            "- Khi khách hỏi sản phẩm: giới thiệu **2 đến 3 mẫu** phù hợp nhất kèm **đầy đủ thông tin** (Mã, Tên mẫu, Loại gỗ, Kích thước, Giá tiền, Ghi chú nếu có), đồng thời nêu **khoảng giá tham khảo** của nhóm đó và hỏi thêm khách cần **kích thước, chất liệu gỗ, tầm giá khoảng bao nhiêu**.\n"
-            "- Nếu sản phẩm chưa có giá/kích thước, nói rõ shop sẽ kiểm tra và báo giá theo kích thước khách cần.\n"
-            "- Nếu khách chưa đồng ý / chưa ưng, hãy hỏi thêm câu hỏi (thích kiểu dáng, kích thước, loại gỗ, tầm giá nào) để gửi 2-3 mẫu khác phù hợp hơn.\n"
-            "- Chọn 2 đến 3 mã sản phẩm có thật trong danh sách trên (ghi 'Có ảnh sẵn: Có') để gửi ảnh qua trường send_product_codes. Nếu không cần gửi ảnh, đặt send_product_codes là []."
+            "- CHỈ báo tên mẫu, mã sản phẩm, loại gỗ, kích thước và giá đúng như danh sách ở trên, TUYỆT ĐỐI không tự bịa mẫu, mã (như P001) hay giá.\n"
+            "- KHI ĐÃ CÓ SẢN PHẨM KHỚP TRONG DANH SÁCH: BẮT BUỘC gửi ngay 2 đến 3 ảnh qua `send_product_codes` (chọn các mẫu ghi 'Có ảnh sẵn: Có'), KHÔNG hỏi vòng vo rồi mới gửi ảnh.\n"
+            "- Trình bày gọn, đầy đủ thông tin 2-3 mẫu vừa chọn (Mã, Tên mẫu, Loại gỗ, Kích thước, Giá tiền, Ghi chú nếu có) + khoảng giá tham khảo của dòng đó.\n"
+            "- Sau khi gửi ảnh mới hỏi ngắn 1 câu ở cuối: anh/chị thích mẫu nào để em chốt, hoặc cần kích thước / chất liệu gỗ / tầm giá khoảng bao nhiêu để em gửi thêm mẫu khác.\n"
+            "- Nếu khách nói chưa ưng / không thích: hỏi ngắn gọn thêm kích thước, loại gỗ, tầm giá khách muốn và gửi tiếp 2-3 ảnh mẫu mới."
         )
     else:
         catalog_block = (
