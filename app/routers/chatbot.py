@@ -69,6 +69,7 @@ def _try_ai_reply(
 
     # Retrieve top matching furniture products from catalog (RAG-lite)
     product_context = None
+    chat_history: list[dict] = []
     try:
         recent_logs = []
         exclude_codes: set[str] = set()
@@ -80,7 +81,11 @@ def _try_ai_reply(
                 .limit(6)
                 .all()
             )
-            for l in recent_logs:
+            for l in reversed(recent_logs):
+                chat_history.append({
+                    "user": l.comment_text or "",
+                    "bot": l.private_message_sent or "",
+                })
                 if l.product_code_sent:
                     for c in l.product_code_sent.split(","):
                         c_clean = c.strip().upper()
@@ -90,16 +95,17 @@ def _try_ai_reply(
         matched_products = product_search.search_products(
             db, user_id, user_message, limit=15, exclude_codes=exclude_codes
         )
-        # If customer sent a follow-up like "Tui muốn xem hình ảnh" / "Mẫu tủ khác",
-        # look back at their recent Messenger messages to keep context.
+        # If customer sent a follow-up like "Xem mẫu khác" / "Không thích",
+        # walk backwards from the most recent message to keep the active product topic.
         if not matched_products and recent_logs:
-            combined_query = " ".join(
-                l.comment_text for l in recent_logs if l.comment_text
-            ).strip()
-            if combined_query:
+            for l in recent_logs:
+                if not l.comment_text:
+                    continue
                 matched_products = product_search.search_products(
-                    db, user_id, f"{user_message} {combined_query}", limit=15, exclude_codes=exclude_codes
+                    db, user_id, f"{user_message} {l.comment_text}", limit=15, exclude_codes=exclude_codes
                 )
+                if matched_products:
+                    break
 
         if matched_products:
             product_context = product_search.format_products_for_prompt(matched_products)
@@ -138,6 +144,7 @@ def _try_ai_reply(
                 api_base_url=prof.api_base_url,
                 fallback_quick_replies=fallback_qr,
                 product_context=product_context,
+                chat_history=chat_history,
             )
             res["profile_name"] = prof.name
             res["provider"] = prof.provider
@@ -162,6 +169,7 @@ def _try_ai_reply(
             api_base_url=settings.api_base_url,
             fallback_quick_replies=fallback_qr,
             product_context=product_context,
+            chat_history=chat_history,
         )
         res["provider"] = settings.provider
         res["model"] = settings.model

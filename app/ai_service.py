@@ -120,6 +120,7 @@ def generate_chatbot_reply(
     api_base_url: Optional[str] = None,
     fallback_quick_replies: Optional[list[str]] = None,
     product_context: Optional[str] = None,
+    chat_history: Optional[list[dict]] = None,
 ) -> dict:
     provider_norm = (provider or "gemini").lower()
     if provider_norm != "ollama" and (not api_key or not api_key.strip()):
@@ -131,6 +132,21 @@ def generate_chatbot_reply(
     model_name = (model or ("gemini-2.5-flash" if provider_norm == "gemini" else default_model)).strip()
 
     try:
+        history_block = ""
+        if chat_history:
+            hist_lines = []
+            for turn in chat_history[-6:]:
+                u_txt = (turn.get("user") or "").strip()
+                b_txt = (turn.get("bot") or "").strip()
+                if u_txt:
+                    hist_lines.append(f"Khách: {u_txt}")
+                if b_txt:
+                    hist_lines.append(f"Shop: {b_txt[:220]}")
+            if hist_lines:
+                history_block = "LỊCH SỬ CHAT GẦN NHẤT (để hiểu ngữ cảnh khách nói 'mẫu khác', 'không thích', 'chốt mẫu 2'...):\n" + "\n".join(hist_lines) + "\n\n"
+
+        full_user_message = f"{history_block}Tin nhắn mới nhất của khách: {user_message}" if history_block else user_message
+
         if provider_norm == "gemini":
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             r = httpx.post(
@@ -138,7 +154,7 @@ def generate_chatbot_reply(
                 params={"key": api_key.strip()},
                 json={
                     "system_instruction": {"parts": [{"text": instruction}]},
-                    "contents": [{"role": "user", "parts": [{"text": user_message}]}],
+                    "contents": [{"role": "user", "parts": [{"text": full_user_message}]}],
                     "generationConfig": {
                         "temperature": 0.4,
                         "responseMimeType": "application/json",
@@ -177,7 +193,7 @@ def generate_chatbot_reply(
                 "temperature": 0.4,
                 "messages": [
                     {"role": "system", "content": instruction},
-                    {"role": "user", "content": user_message},
+                    {"role": "user", "content": full_user_message},
                 ],
             },
             timeout=30,
