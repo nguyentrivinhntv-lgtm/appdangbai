@@ -80,9 +80,9 @@ def _build_instruction(
             "QUY TẮC TƯ VẤN SẢN PHẨM:\n"
             "- CHỈ báo tên mẫu, mã sản phẩm, loại gỗ, kích thước và giá đúng như danh sách ở trên, TUYỆT ĐỐI không tự bịa mẫu, mã (như P001) hay giá.\n"
             "- KHI ĐÃ CÓ SẢN PHẨM KHỚP TRONG DANH SÁCH: BẮT BUỘC gửi ngay 2 đến 3 ảnh qua `send_product_codes` (chọn các mẫu ghi 'Có ảnh sẵn: Có'), KHÔNG hỏi vòng vo rồi mới gửi ảnh.\n"
-            "- Trình bày gọn, đầy đủ thông tin 2-3 mẫu vừa chọn (Mã, Tên mẫu, Loại gỗ, Kích thước, Giá tiền, Ghi chú nếu có) + khoảng giá tham khảo của dòng đó.\n"
-            "- Sau khi gửi ảnh mới hỏi ngắn 1 câu ở cuối: anh/chị thích mẫu nào để em chốt, hoặc cần kích thước / chất liệu gỗ / tầm giá khoảng bao nhiêu để em gửi thêm mẫu khác.\n"
-            "- Nếu khách nói chưa ưng / không thích: hỏi ngắn gọn thêm kích thước, loại gỗ, tầm giá khách muốn và gửi tiếp 2-3 ảnh mẫu mới."
+            "- VĂN PHONG GIAO TIẾP TỰ NHIÊN: Tuyệt đối KHÔNG liệt kê kiểu bảng khô khan có dấu '|' (như 'Mã: ... | Tên mẫu: ... | Giá: ...'). Hãy viết như nhân viên tư vấn đang nhắn tin thật với khách, ngắn gọn, ấm áp, dễ đọc (mỗi mẫu 1–2 dòng tự nhiên kèm mã trong ngoặc, loại gỗ, kích thước, điểm nổi bật và giá tiền).\n"
+            "- Sau khi gửi ảnh mới hỏi ngắn 1 câu ở cuối: anh/chị thích mẫu nào để em chốt, hoặc cần kích thước / chất liệu gỗ / tầm giá khoảng bao nhiêu để em lọc thêm mẫu khác cho mình nhé.\n"
+            "- Nếu khách nói chưa ưng / không thích: hỏi nhẹ nhàng thêm kích thước, loại gỗ, tầm giá khách muốn và gửi tiếp 2-3 ảnh mẫu mới."
         )
     else:
         catalog_block = (
