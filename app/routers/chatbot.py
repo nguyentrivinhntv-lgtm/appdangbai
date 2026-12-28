@@ -80,11 +80,12 @@ def _try_ai_reply(
                 .limit(6)
                 .all()
             )
-            exclude_codes = {
-                l.product_code_sent.strip().upper()
-                for l in recent_logs
-                if l.product_code_sent
-            }
+            for l in recent_logs:
+                if l.product_code_sent:
+                    for c in l.product_code_sent.split(","):
+                        c_clean = c.strip().upper()
+                        if c_clean:
+                            exclude_codes.add(c_clean)
 
         matched_products = product_search.search_products(
             db, user_id, user_message, limit=15, exclude_codes=exclude_codes
@@ -541,12 +542,12 @@ def process_messenger_event(
             if ai_result:
                 reply_text = ai_result["reply"]
                 quick_replies = ai_result.get("quick_replies") or []
-                send_product_code = ai_result.get("send_product_code")
+                send_product_codes = ai_result.get("send_product_codes") or []
                 matched_id = None
             elif matched:
                 reply_text = _render_template(matched.private_message or matched.reply_comment, None)
                 quick_replies = _parse_quick_replies(matched.quick_replies)
-                send_product_code = None
+                send_product_codes = []
                 matched_id = matched.id
             else:
                 continue
@@ -554,18 +555,26 @@ def process_messenger_event(
             if not reply_text:
                 continue
 
-            # Resolve image_url ONLY from DB (anti-hallucination: never trust an AI-generated URL)
-            product_image_url = None
-            if send_product_code:
-                prod = (
+            # Resolve image_urls ONLY from DB (anti-hallucination: never trust an AI-generated URL)
+            product_images_to_send: list[tuple[str, str]] = []
+            if send_product_codes:
+                prods = (
                     db.query(models.Product)
-                    .filter_by(user_id=account.user_id, code=send_product_code, is_active=True)
-                    .first()
+                    .filter(
+                        models.Product.user_id == account.user_id,
+                        models.Product.code.in_(send_product_codes[:3]),
+                        models.Product.is_active == True,
+                    )
+                    .all()
                 )
-                if prod and prod.image_url and prod.image_url.startswith("http"):
-                    product_image_url = prod.image_url
+                by_code = {p.code.upper(): p for p in prods}
+                for code in send_product_codes[:3]:
+                    prod = by_code.get(code.upper())
+                    if prod and prod.image_url and prod.image_url.startswith("http"):
+                        product_images_to_send.append((prod.code, prod.image_url))
 
             sent_msg = None
+            sent_codes: list[str] = []
             err_msg = None
             try:
                 page_token = security.decrypt_token(account.encrypted_page_token)
@@ -577,16 +586,17 @@ def process_messenger_event(
                     quick_replies=quick_replies,
                 )
                 sent_msg = reply_text
-                if product_image_url:
+                for pcode, img_url in product_images_to_send:
                     try:
                         facebook_service.send_messenger_image(
                             page_id=fb_page_id,
                             recipient_psid=sender_psid,
                             page_token=page_token,
-                            image_url=product_image_url,
+                            image_url=img_url,
                         )
+                        sent_codes.append(pcode)
                     except facebook_service.FacebookAPIError as img_err:
-                        logger.warning("Messenger image send failed for %s (%s): %s", send_product_code, product_image_url, img_err)
+                        logger.warning("Messenger image send failed for %s (%s): %s", pcode, img_url, img_err)
             except facebook_service.FacebookAPIError as e:
                 err_msg = f"Messenger reply error: {e}"
             except Exception as e:
@@ -605,7 +615,7 @@ def process_messenger_event(
                 comment_reply_sent=None,
                 private_message_sent=sent_msg,
                 quick_replies_sent=", ".join(quick_replies) if (sent_msg and quick_replies) else None,
-                product_code_sent=send_product_code if product_image_url else None,
+                product_code_sent=",".join(sent_codes)[:32] if sent_codes else None,
                 status="replied" if sent_msg else "failed",
                 error_message=err_msg,
             )

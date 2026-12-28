@@ -33,21 +33,33 @@ def _parse_ai_json(raw_text: str, fallback_quick_replies: list[str]) -> dict:
                 quick_replies = [str(x).strip()[:20] for x in qr if str(x).strip()][:3]
             else:
                 quick_replies = fallback_quick_replies[:3]
-            raw_code = parsed.get("send_product_code")
-            send_product_code = None
-            if raw_code and str(raw_code).strip().lower() not in ("null", "none", "n/a", ""):
-                send_product_code = str(raw_code).strip().upper()
+            raw_codes = parsed.get("send_product_codes")
+            send_product_codes: list[str] = []
+            if isinstance(raw_codes, list):
+                for item in raw_codes:
+                    c = str(item or "").strip().upper()
+                    if c and c.lower() not in ("null", "none", "n/a") and c not in send_product_codes:
+                        send_product_codes.append(c)
+                        if len(send_product_codes) >= 3:
+                            break
+            if not send_product_codes:
+                raw_code = parsed.get("send_product_code")
+                if raw_code and str(raw_code).strip().lower() not in ("null", "none", "n/a", ""):
+                    send_product_codes = [str(raw_code).strip().upper()]
+
             if reply:
                 return {
                     "reply": reply,
                     "quick_replies": quick_replies,
-                    "send_product_code": send_product_code,
+                    "send_product_codes": send_product_codes,
+                    "send_product_code": send_product_codes[0] if send_product_codes else None,
                 }
     except ValueError:
         pass
     return {
         "reply": cleaned or "Cảm ơn bạn đã liên hệ! Shop sẽ hỗ trợ bạn ngay nhé.",
         "quick_replies": fallback_quick_replies[:3],
+        "send_product_codes": [],
         "send_product_code": None,
     }
 
@@ -66,25 +78,24 @@ def _build_instruction(
         catalog_block = (
             f"\n\n{product_context.strip()}\n\n"
             "QUY TẮC TƯ VẤN SẢN PHẨM:\n"
-            "- CHỈ báo tên mẫu, mã sản phẩm, kích thước và giá đúng như danh sách sản phẩm ở trên, TUYỆT ĐỐI không tự bịa mẫu, mã (như P001) hay giá.\n"
+            "- CHỈ báo tên mẫu, mã sản phẩm, loại gỗ, kích thước và giá đúng như danh sách sản phẩm ở trên, TUYỆT ĐỐI không tự bịa mẫu, mã (như P001) hay giá.\n"
+            "- Khi khách hỏi sản phẩm: giới thiệu **2 đến 3 mẫu** phù hợp nhất kèm **đầy đủ thông tin** (Mã, Tên mẫu, Loại gỗ, Kích thước, Giá tiền, Ghi chú nếu có), đồng thời nêu **khoảng giá tham khảo** của nhóm đó và hỏi thêm khách cần **kích thước, chất liệu gỗ, tầm giá khoảng bao nhiêu**.\n"
             "- Nếu sản phẩm chưa có giá/kích thước, nói rõ shop sẽ kiểm tra và báo giá theo kích thước khách cần.\n"
-            "- Nếu khách hỏi chung (VD: 'mua tủ'), hãy liệt kê ngắn gọn các dòng tủ shop đang có (tủ thờ, tủ áo, tủ ly, tủ đầu giường, tủ tường) và chọn 1 mẫu phù hợp nhất để gửi ảnh qua send_product_code.\n"
-            "- Mỗi lượt CHỈ chọn tối đa 1 mã sản phẩm có thật trong danh sách trên để gửi ảnh qua trường send_product_code "
-            "(chỉ chọn mẫu ghi 'Có ảnh sẵn: Có'). Nếu chưa rõ khách muốn loại nào thì vẫn có thể chọn 1 mẫu tiêu biểu hoặc đặt null.\n"
-            "- Khi gửi ảnh mẫu, nhớ nhắc nhẹ dòng này bên em còn mẫu khác, khách muốn xem thêm thì nhắn nhé."
+            "- Nếu khách chưa đồng ý / chưa ưng, hãy hỏi thêm câu hỏi (thích kiểu dáng, kích thước, loại gỗ, tầm giá nào) để gửi 2-3 mẫu khác phù hợp hơn.\n"
+            "- Chọn 2 đến 3 mã sản phẩm có thật trong danh sách trên (ghi 'Có ảnh sẵn: Có') để gửi ảnh qua trường send_product_codes. Nếu không cần gửi ảnh, đặt send_product_codes là []."
         )
     else:
         catalog_block = (
             "\n\nLƯU Ý QUAN TRỌNG: Chưa có sản phẩm cụ thể nào khớp với câu hỏi này. "
             "TUYỆT ĐỐI KHÔNG tự bịa tên sản phẩm, mã sản phẩm (như P001), kích thước hay giá. "
-            "Hãy hỏi lại khách muốn xem loại nội thất nào (bàn ăn, tủ thờ, tủ áo, giường ngủ, salon, kệ tivi...) và đặt send_product_code là null."
+            "Hãy hỏi khách quan tâm sản phẩm gì (tủ thờ, tủ áo, bàn ăn, giường ngủ, salon, kệ tivi...), kích thước, loại gỗ và tầm giá bao nhiêu, và đặt send_product_codes là []."
         )
     return (
         f"{base}{catalog_block}\n\n"
         f"Bạn đang trả lời {channel} của khách tên '{name}'. "
         "CHỈ trả về JSON hợp lệ theo đúng cấu trúc sau (không thêm văn bản ngoài JSON):\n"
-        '{"reply": "câu trả lời ngắn gọn tiếng Việt", "quick_replies": ["gợi ý 1", "gợi ý 2", "gợi ý 3"], '
-        '"send_product_code": "MÃ_SẢN_PHẨM hoặc null"}\n'
+        '{"reply": "câu trả lời tiếng Việt đầy đủ thông tin sản phẩm", "quick_replies": ["gợi ý 1", "gợi ý 2", "gợi ý 3"], '
+        '"send_product_codes": ["MÃ_1", "MÃ_2", "MÃ_3"]}\n'
         "Mỗi mục trong quick_replies phải ngắn gọn tối đa 20 ký tự."
     )
 
