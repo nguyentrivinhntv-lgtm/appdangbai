@@ -61,7 +61,47 @@ def compress_image(src_path: Path, max_side: int = 1280, quality: int = 82) -> b
         return buf.getvalue()
 
 
-def upload_to_supabase(object_key: str, data: bytes, bucket: str) -> str:
+def list_existing_supabase_objects(bucket: str, prefix: str = "products") -> set[str]:
+    import httpx
+
+    supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
+    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not supabase_url or not service_key:
+        return set()
+    headers = {"apikey": service_key, "Content-Type": "application/json"}
+    if not service_key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {service_key}"
+    existing: set[str] = set()
+    offset = 0
+    while True:
+        resp = httpx.post(
+            f"{supabase_url}/storage/v1/object/list/{bucket}",
+            headers=headers,
+            json={"prefix": prefix, "limit": 1000, "offset": offset},
+            timeout=30,
+        )
+        if resp.status_code >= 400:
+            break
+        batch = resp.json()
+        if not isinstance(batch, list) or not batch:
+            break
+        for obj in batch:
+            name = obj.get("name")
+            if name:
+                existing.add(f"{prefix}/{name}" if prefix else name)
+        if len(batch) < 1000:
+            break
+        offset += 1000
+    return existing
+
+
+def upload_to_supabase(
+    object_key: str,
+    data: bytes,
+    bucket: str,
+    client: Optional["httpx.Client"] = None,
+) -> str:
+    import time
     import httpx
 
     supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
@@ -80,10 +120,25 @@ def upload_to_supabase(object_key: str, data: bytes, bucket: str) -> str:
     }
     if not service_key.startswith("sb_secret_"):
         headers["Authorization"] = f"Bearer {service_key}"
-    resp = httpx.post(upload_url, headers=headers, content=data, timeout=60)
-    if resp.status_code >= 400:
-        raise RuntimeError(f"Supabase upload failed ({resp.status_code}): {resp.text[:250]}")
-    return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_key}"
+
+    last_err = None
+    for attempt in range(4):
+        try:
+            if client is not None:
+                resp = client.post(upload_url, headers=headers, content=data, timeout=60)
+            else:
+                resp = httpx.post(upload_url, headers=headers, content=data, timeout=60)
+            if resp.status_code < 400:
+                return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_key}"
+            if resp.status_code in (429, 500, 502, 503, 504, 520, 522, 524):
+                last_err = f"Supabase upload failed ({resp.status_code}): {resp.text[:250]}"
+                time.sleep(1.5 * (2 ** attempt))
+                continue
+            raise RuntimeError(f"Supabase upload failed ({resp.status_code}): {resp.text[:250]}")
+        except httpx.RequestError as exc:
+            last_err = str(exc)
+            time.sleep(1.5 * (2 ** attempt))
+    raise RuntimeError(last_err or "Supabase upload failed after retries")
 
 
 def upload_to_r2(object_key: str, data: bytes) -> str:
@@ -222,7 +277,8 @@ def main() -> int:
     code_to_url: dict[str, str] = {}
     uploaded_count = 0
 
-    for idx, it in enumerate(items, start=1):
+    to_upload: list[tuple[dict, Path]] = []
+    for it in items:
         code = it["code"]
         fname = (it["image_filename"] or "").lower()
         img_path = image_index.get(fname)
@@ -235,21 +291,64 @@ def main() -> int:
                     cbytes = compress_image(img_path, max_side=args.max_side, quality=args.quality)
                     compressed_total_bytes += len(cbytes)
             elif args.storage != "none":
-                cbytes = compress_image(img_path, max_side=args.max_side, quality=args.quality)
-                compressed_total_bytes += len(cbytes)
-                obj_key = f"products/{code}.jpg"
-                if args.storage == "supabase":
-                    url = upload_to_supabase(obj_key, cbytes, bucket=args.bucket)
-                else:
-                    url = upload_to_r2(obj_key, cbytes)
-                it["image_url"] = url
-                code_to_url[code] = url
-                uploaded_count += 1
-                if idx % 20 == 0 or idx == len(items):
-                    print(f"  Uploaded {uploaded_count}/{len(items)} images...")
+                to_upload.append((it, img_path))
 
         if not any(v.get("price") is not None for v in it["variants"]):
             missing_price.append(code)
+
+    if to_upload:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        import httpx
+
+        existing_keys: set[str] = set()
+        if args.storage == "supabase":
+            existing_keys = list_existing_supabase_objects(args.bucket, prefix="products")
+            if existing_keys:
+                supabase_base = os.getenv("SUPABASE_URL", "").rstrip("/")
+                remaining: list[tuple[dict, Path]] = []
+                for it, img_path in to_upload:
+                    obj_key = f"products/{it['code']}.jpg"
+                    if obj_key in existing_keys:
+                        url = f"{supabase_base}/storage/v1/object/public/{args.bucket}/{obj_key}"
+                        it["image_url"] = url
+                        code_to_url[it["code"]] = url
+                    else:
+                        remaining.append((it, img_path))
+                print(f"Đã có sẵn {len(to_upload) - len(remaining)} ảnh trên Supabase, còn {len(remaining)} ảnh cần upload...", flush=True)
+                to_upload = remaining
+
+    if to_upload:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        import httpx
+
+        print(f"Đang nén & upload song song {len(to_upload)} ảnh lên {args.storage}...", flush=True)
+        http_client = httpx.Client(timeout=60) if args.storage == "supabase" else None
+
+        def _process_one(pair: tuple[dict, Path]) -> tuple[dict, int, str]:
+            it, img_path = pair
+            code = it["code"]
+            cbytes = compress_image(img_path, max_side=args.max_side, quality=args.quality)
+            obj_key = f"products/{code}.jpg"
+            if args.storage == "supabase":
+                url = upload_to_supabase(obj_key, cbytes, bucket=args.bucket, client=http_client)
+            else:
+                url = upload_to_r2(obj_key, cbytes)
+            return it, len(cbytes), url
+
+        try:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futures = [pool.submit(_process_one, pair) for pair in to_upload]
+                for fut in as_completed(futures):
+                    it, clen, url = fut.result()
+                    compressed_total_bytes += clen
+                    it["image_url"] = url
+                    code_to_url[it["code"]] = url
+                    uploaded_count += 1
+                    if uploaded_count % 25 == 0 or uploaded_count == len(to_upload):
+                        print(f"  Uploaded {uploaded_count}/{len(to_upload)} images...", flush=True)
+        finally:
+            if http_client is not None:
+                http_client.close()
 
     print("\n--- BÁO CÁO ---")
     print(f"Tổng mẫu xử lý:       {len(items)}")
@@ -286,15 +385,17 @@ def main() -> int:
                 print("[ERROR] Database chưa có user nào. Hãy đăng ký tài khoản trước.")
                 return 1
 
+        existing_by_code = {
+            p.code: p
+            for p in db.query(models.Product)
+            .options(joinedload(models.Product.variants))
+            .filter_by(user_id=user.id)
+            .all()
+        }
         created = 0
         updated = 0
         for it in items:
-            existing = (
-                db.query(models.Product)
-                .options(joinedload(models.Product.variants))
-                .filter_by(user_id=user.id, code=it["code"])
-                .first()
-            )
+            existing = existing_by_code.get(it["code"])
             sizes = [v["size"] for v in it["variants"] if v.get("size")]
             search_text = product_search.build_search_text(
                 it["code"], it["category"], it["line_name"], it["sample_name"], it["note"], sizes
