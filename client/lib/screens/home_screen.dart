@@ -7,6 +7,7 @@ import 'chatbot_screen.dart';
 import 'composer_screen.dart';
 import 'facebook_connect_screen.dart';
 import 'posts_list_screen.dart';
+import 'products_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -115,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
     (Icons.edit_outlined, Icons.edit, 'Soạn bài'),
     (Icons.article_outlined, Icons.article, 'Bài viết'),
     (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chatbot'),
+    (Icons.chair_outlined, Icons.chair_rounded, 'Sản phẩm'),
     (Icons.tune_outlined, Icons.tune, 'Trang & Cài đặt'),
   ];
 
@@ -123,6 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
     'Soạn bài viết',
     'Bài viết & Lịch đăng',
     'Chatbot tự động',
+    'Danh mục sản phẩm',
     'Trang & Cài đặt',
   ];
 
@@ -137,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
         key: ValueKey('dash_$_refreshSeed'),
         onNewPost: () => _goToTab(1),
         onViewPosts: () => _goToTab(2),
-        onManagePages: () => _goToTab(4),
+        onManagePages: () => _goToTab(5),
       ),
       ComposerScreen(
         key: ValueKey('compose_$_refreshSeed'),
@@ -145,6 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       PostsListScreen(key: ValueKey('posts_$_refreshSeed')),
       ChatbotScreen(key: ValueKey('chatbot_$_refreshSeed')),
+      ProductsScreen(key: ValueKey('products_$_refreshSeed')),
       FacebookConnectScreen(
         key: ValueKey('pages_$_refreshSeed'),
         onPagesChanged: () => setState(() => _refreshSeed++),
@@ -297,6 +301,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icon(Icons.chat_bubble_outline_rounded),
                     selectedIcon: Icon(Icons.chat_bubble_rounded),
                     label: 'Chatbot',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.chair_outlined),
+                    selectedIcon: Icon(Icons.chair_rounded),
+                    label: 'Sản phẩm',
                   ),
                   NavigationDestination(
                     icon: Icon(Icons.tune_outlined),

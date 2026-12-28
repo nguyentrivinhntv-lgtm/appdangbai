@@ -717,4 +717,35 @@ class ApiService {
     );
     return Map<String, dynamic>.from(res.data);
   }
+
+  // --- Read-only Product Catalog ---
+
+  Future<List<Map<String, dynamic>>> getProductCategories() async {
+    final res = await dio.get('/products/categories');
+    return List<Map<String, dynamic>>.from(
+      (res.data as List).map((e) => Map<String, dynamic>.from(e)),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getProducts({
+    String? q,
+    String? categoryCode,
+    int limit = 200,
+    int offset = 0,
+  }) async {
+    final res = await dio.get(
+      '/products',
+      queryParameters: {
+        if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+        if (categoryCode != null && categoryCode.isNotEmpty)
+          'category_code': categoryCode,
+        'only_selected': true,
+        'limit': limit,
+        'offset': offset,
+      },
+    );
+    return List<Map<String, dynamic>>.from(
+      (res.data as List).map((e) => Map<String, dynamic>.from(e)),
+    );
+  }
 }
