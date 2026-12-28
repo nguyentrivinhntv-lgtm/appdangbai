@@ -58,6 +58,7 @@ def _try_ai_reply(
     user_message: str,
     source: str,
     commenter_name: Optional[str],
+    sender_id: Optional[str] = None,
 ) -> Optional[dict]:
     settings = _get_ai_settings(db, user_id)
     if not settings or not settings.is_enabled:
@@ -69,9 +70,31 @@ def _try_ai_reply(
     # Retrieve top matching furniture products from catalog (RAG-lite)
     product_context = None
     try:
-        matched_products = product_search.search_products(db, user_id, user_message, limit=10)
+        matched_products = product_search.search_products(db, user_id, user_message, limit=15)
+        # If customer sent a follow-up like "Tui muốn xem hình ảnh" / "Ảnh đâu",
+        # look back at their recent Messenger messages to keep context.
+        if not matched_products and sender_id:
+            recent_logs = (
+                db.query(models.AutoReplyLog)
+                .filter_by(user_id=user_id, commenter_id=sender_id, source=source)
+                .order_by(models.AutoReplyLog.id.desc())
+                .limit(4)
+                .all()
+            )
+            combined_query = " ".join(
+                l.comment_text for l in recent_logs if l.comment_text
+            ).strip()
+            if combined_query:
+                matched_products = product_search.search_products(
+                    db, user_id, f"{user_message} {combined_query}", limit=15
+                )
+
         if matched_products:
             product_context = product_search.format_products_for_prompt(matched_products)
+        else:
+            cat_summary = product_search.format_categories_summary(db, user_id)
+            if cat_summary:
+                product_context = cat_summary
     except Exception as e:
         logger.warning("Product search failed for user %s: %s", user_id, e)
 
@@ -496,6 +519,7 @@ def process_messenger_event(
                     user_message=message_text,
                     source="messenger",
                     commenter_name=None,
+                    sender_id=sender_psid,
                 )
 
             if ai_result:

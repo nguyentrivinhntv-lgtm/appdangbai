@@ -9,10 +9,10 @@ _SIZE_RE = re.compile(r"\b(\d\s*m\s*\d{0,2}(?:\s*[xX×]\s*\d\s*m\s*\d{0,2})?)\b"
 _STOPWORDS = {
     "cho", "xem", "em", "anh", "chi", "shop", "ad", "oi", "minh", "co", "khong",
     "ko", "k", "gia", "bao", "nhieu", "nhiu", "vay", "a", "nha", "nhe", "voi",
-    "va", "cua", "mau", "cai", "chiec", "bo", "tam", "di", "la", "o", "dau",
-    "ben", "tu", "van", "hoi", "muon", "mua", "dat", "tim", "can", "loai", "nao",
-    "dep", "gui", "hinh", "anh", "xem", "lai", "them", "khac", "nua", "duoi",
-    "tren", "tam", "khoang", "trieu", "tr", "dong", "vnd",
+    "va", "cua", "mau", "cai", "chiec", "di", "la", "o", "dau",
+    "ben", "van", "hoi", "muon", "mua", "dat", "tim", "can", "loai", "nao",
+    "dep", "gui", "hinh", "lai", "them", "khac", "nua", "duoi",
+    "tren", "khoang", "trieu", "tr", "dong", "vnd", "tui", "toi", "chup",
 }
 
 
@@ -211,6 +211,27 @@ def search_products(
 
     scored.sort(key=lambda item: (-item[0], item[1].code or ""))
     return [prod for _, prod in scored[:limit]]
+
+
+def format_categories_summary(db: Session, user_id: int) -> str:
+    """Compact summary of all available furniture categories when no specific product matched."""
+    rows = (
+        db.query(models.Product.category_code, models.Product.category)
+        .filter_by(user_id=user_id, is_active=True, is_selected=True)
+        .all()
+    )
+    if not rows:
+        return ""
+    counts: dict[str, tuple[str, int]] = {}
+    for code, cat in rows:
+        key = code or "KHAC"
+        name, cnt = counts.get(key, (cat or key, 0))
+        counts[key] = (name, cnt + 1)
+    lines = ["DANH MỤC NỘI THẤT HIỆN CÓ CỦA SHOP (hỏi khách muốn xem nhóm nào cụ thể):"]
+    for key in sorted(counts):
+        name, cnt = counts[key]
+        lines.append(f"- {name} ({cnt} mẫu)")
+    return "\n".join(lines)
 
 
 def format_products_for_prompt(products: list[models.Product]) -> str:

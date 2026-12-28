@@ -66,11 +66,18 @@ def _build_instruction(
         catalog_block = (
             f"\n\n{product_context.strip()}\n\n"
             "QUY TẮC TƯ VẤN SẢN PHẨM:\n"
-            "- CHỈ báo kích thước và giá đúng như danh sách sản phẩm ở trên, TUYỆT ĐỐI không tự bịa giá hoặc link.\n"
+            "- CHỈ báo tên mẫu, mã sản phẩm, kích thước và giá đúng như danh sách sản phẩm ở trên, TUYỆT ĐỐI không tự bịa mẫu, mã (như P001) hay giá.\n"
             "- Nếu sản phẩm chưa có giá/kích thước, nói rõ shop sẽ kiểm tra và báo giá theo kích thước khách cần.\n"
-            "- Mỗi lượt CHỈ chọn tối đa 1 mã sản phẩm phù hợp nhất để gửi ảnh qua trường send_product_code "
-            "(chỉ chọn mẫu ghi 'Có ảnh sẵn: Có'). Nếu không cần gửi ảnh, đặt send_product_code là null.\n"
+            "- Nếu khách hỏi chung (VD: 'mua tủ'), hãy liệt kê ngắn gọn các dòng tủ shop đang có (tủ thờ, tủ áo, tủ ly, tủ đầu giường, tủ tường) và chọn 1 mẫu phù hợp nhất để gửi ảnh qua send_product_code.\n"
+            "- Mỗi lượt CHỈ chọn tối đa 1 mã sản phẩm có thật trong danh sách trên để gửi ảnh qua trường send_product_code "
+            "(chỉ chọn mẫu ghi 'Có ảnh sẵn: Có'). Nếu chưa rõ khách muốn loại nào thì vẫn có thể chọn 1 mẫu tiêu biểu hoặc đặt null.\n"
             "- Khi gửi ảnh mẫu, nhớ nhắc nhẹ dòng này bên em còn mẫu khác, khách muốn xem thêm thì nhắn nhé."
+        )
+    else:
+        catalog_block = (
+            "\n\nLƯU Ý QUAN TRỌNG: Chưa có sản phẩm cụ thể nào khớp với câu hỏi này. "
+            "TUYỆT ĐỐI KHÔNG tự bịa tên sản phẩm, mã sản phẩm (như P001), kích thước hay giá. "
+            "Hãy hỏi lại khách muốn xem loại nội thất nào (bàn ăn, tủ thờ, tủ áo, giường ngủ, salon, kệ tivi...) và đặt send_product_code là null."
         )
     return (
         f"{base}{catalog_block}\n\n"
