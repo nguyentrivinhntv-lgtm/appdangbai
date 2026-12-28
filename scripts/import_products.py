@@ -73,12 +73,13 @@ def upload_to_supabase(object_key: str, data: bytes, bucket: str) -> str:
 
     upload_url = f"{supabase_url}/storage/v1/object/{bucket}/{object_key}"
     headers = {
-        "Authorization": f"Bearer {service_key}",
         "apikey": service_key,
         "Content-Type": "image/jpeg",
         "x-upsert": "true",
         "Cache-Control": "31536000",
     }
+    if not service_key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {service_key}"
     resp = httpx.post(upload_url, headers=headers, content=data, timeout=60)
     if resp.status_code >= 400:
         raise RuntimeError(f"Supabase upload failed ({resp.status_code}): {resp.text[:250]}")
